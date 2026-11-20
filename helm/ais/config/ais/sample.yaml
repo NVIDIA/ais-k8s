@@ -1,5 +1,6 @@
 # Sample config for testing and development on a local KinD cluster
 cluster: ais
+volumeSource: hostPath
 mpathInfo:
   storageClass: "ais-local-storage"
   size: 5.8Ti

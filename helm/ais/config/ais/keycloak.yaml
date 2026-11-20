@@ -1,4 +1,5 @@
 cluster: ais
+volumeSource: hostPath
 mpathInfo:
   storageClass: "ais-local-storage"
   size: 5.8Ti

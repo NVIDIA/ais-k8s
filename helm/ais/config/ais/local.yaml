@@ -1,5 +1,6 @@
 # Config for local KinD cluster, used by /local/test-cluster.sh
 cluster: ais
+volumeSource: hostPath
 mpathInfo:
   storageClass: "ais-local-storage"
   size: 5.8Ti

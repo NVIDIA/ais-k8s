@@ -4,6 +4,10 @@
 {{- $targetLabelKey := .Values.targetLabelKey -}}
 {{- $mounts := .Values.mpathInfo.mounts -}}
 {{- $nodes := .Values.nodes -}}
+{{- $volumeSource := .Values.volumeSource -}}
+{{- if not (has $volumeSource (list "hostPath" "local")) }}
+  {{- fail (printf "volumeSource must be hostPath or local, got %q" $volumeSource) }}
+{{- end }}
 {{- if not $nodes }}
   {{- $discovered := list -}}
   {{- range $node := (lookup "v1" "Node" "" "").items }}
@@ -40,8 +44,13 @@ spec:
   accessModes:
     - ReadWriteOnce
   persistentVolumeReclaimPolicy: Retain
+  {{- if eq $volumeSource "local" }}
+  local:
+    path: {{ $mount.path }}
+  {{- else }}
   hostPath:
     path: {{ $mount.path }}
+  {{- end }}
   nodeAffinity:
     required:
       nodeSelectorTerms:

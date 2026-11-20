@@ -10,3 +10,6 @@ nodes: []
 # Set to false if the StorageClass already exists in the cluster; that existing
 # StorageClass must use volumeBindingMode: WaitForFirstConsumer.
 createStorageClass: true
+
+# PV volume source: local or hostPath.
+volumeSource: local

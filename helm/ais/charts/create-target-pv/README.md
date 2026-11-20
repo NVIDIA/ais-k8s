@@ -1,6 +1,6 @@
 # ais-create-target-pv
 
-Helm chart that creates hostPath PersistentVolumes for AIS target nodes.
+Helm chart that creates hostPath or local PersistentVolumes for AIS target nodes.
 One PV is templated per (target node, mount path), pinned to its host with `nodeAffinity` and published under a `WaitForFirstConsumer` StorageClass.
 
 See [Target Data Persistent Volumes](../../../../docs/storage_volumes.md) for details and information on other mounting options.
@@ -38,6 +38,7 @@ The StorageClass is cluster-scoped, so only one release can own a given name.
 | `targetLabelKey`         | `nvidia.com/ais-target`        | Node label key used to discover target nodes                       |
 | `nodes`                  | `[]`                           | Explicit target node hostnames, discovered by label when empty     |
 | `createStorageClass`     | `true`                         | Create the StorageClass named by `mpathInfo.storageClass`          |
+| `volumeSource`           | `local`                        | PV volume source, `local` or `hostPath`                            |
 | `mpathInfo.storageClass` | (required, from shared config) | StorageClass for created PVs                                       |
 | `mpathInfo.size`         | (required, from shared config) | Capacity of each PV                                                |
 | `mpathInfo.mounts`       | (required, from shared config) | List of mount paths (each with a `path` field)                     |
