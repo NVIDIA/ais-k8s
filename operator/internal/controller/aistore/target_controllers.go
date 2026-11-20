@@ -286,7 +286,7 @@ func (r *Reconciler) scaleDownTargets(ctx context.Context, ais *aisv1.AIStore, s
 		return ctrl.Result{}, nil
 	}
 	outgoing := outgoingOrdinals(specReplicas, size)
-	started, err := r.startTargetRemoval(ctx, ais, outgoing)
+	started, err := r.startTargetRemoval(ctx, ais, pods, outgoing)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
@@ -396,7 +396,7 @@ func (r *Reconciler) isTargetStatefulSetReady(ais *aisv1.AIStore, ss *appsv1.Sta
 
 // startTargetRemoval takes each outgoing target out of the AIS cluster. It reports false when an
 // outgoing pod is in a state that makes its cluster map entry unreliable.
-func (r *Reconciler) startTargetRemoval(ctx context.Context, ais *aisv1.AIStore, outgoing []int32) (bool, error) {
+func (r *Reconciler) startTargetRemoval(ctx context.Context, ais *aisv1.AIStore, pods map[string]*corev1.Pod, outgoing []int32) (bool, error) {
 	apiClient, err := r.clientManager.GetClient(ctx, ais)
 	if err != nil {
 		return false, err
@@ -405,7 +405,7 @@ func (r *Reconciler) startTargetRemoval(ctx context.Context, ais *aisv1.AIStore,
 	if err != nil {
 		return false, err
 	}
-	settled, err := r.outgoingTargetsSettled(ctx, ais, smap, outgoing)
+	settled, err := r.outgoingTargetsSettled(ctx, ais, smap, pods, outgoing)
 	if err != nil || !settled {
 		return false, err
 	}
@@ -414,16 +414,14 @@ func (r *Reconciler) startTargetRemoval(ctx context.Context, ais *aisv1.AIStore,
 
 // outgoingTargetsSettled reports whether every outgoing target is in a state where its cluster
 // map entry, or its absence from the map, can be acted on.
-func (r *Reconciler) outgoingTargetsSettled(ctx context.Context, ais *aisv1.AIStore, smap *aismeta.Smap, outgoing []int32) (bool, error) {
+func (r *Reconciler) outgoingTargetsSettled(ctx context.Context, ais *aisv1.AIStore, smap *aismeta.Smap, pods map[string]*corev1.Pod, outgoing []int32) (bool, error) {
 	logger := logf.FromContext(ctx)
 	for _, idx := range outgoing {
 		podName := target.PodName(ais, idx)
-		pod, err := r.k8sClient.GetPod(ctx, types.NamespacedName{Name: podName, Namespace: ais.Namespace})
-		if k8serrors.IsNotFound(err) {
+		pod, ok := pods[podName]
+		if !ok {
 			logger.Info(msgDeferTargetRemoval, "podName", podName, "reason", "pod is missing")
 			return false, nil
-		} else if err != nil {
-			return false, fmt.Errorf("failed to get pod %s: %w", podName, err)
 		}
 		var reason string
 		if node, nodeErr := findAISNodeByPodName(smap.Tmap, podName); nodeErr == nil {

@@ -195,29 +195,30 @@ var _ = Describe("scaleDownMode", func() {
 	})
 
 	Describe("outgoingTargetsSettled", func() {
-		It("waits when the outgoing pod is missing", func() {
-			settled, err := r.outgoingTargetsSettled(ctx, ais, &aismeta.Smap{Tmap: aismeta.NodeMap{}}, []int32{2})
-			Expect(err).NotTo(HaveOccurred())
-			Expect(settled).To(BeFalse())
-		})
-
-		It("proceeds when the outgoing target is a member with a ready pod", func() {
-			pod := &corev1.Pod{
+		targetPod := func(started bool, ready corev1.ConditionStatus) *corev1.Pod {
+			return &corev1.Pod{
 				ObjectMeta: metav1.ObjectMeta{Name: "ais-target-2", Namespace: namespace},
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{Name: cmn.AISContainerName, Image: "aisnode:test"}},
 				},
+				Status: corev1.PodStatus{
+					Conditions:        []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}},
+					ContainerStatuses: []corev1.ContainerStatus{{Name: cmn.AISContainerName, Started: apc.Ptr(started)}},
+				},
 			}
-			Expect(k8sClient.Create(ctx, pod)).To(Succeed())
-			pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
-			pod.Status.ContainerStatuses = []corev1.ContainerStatus{{Name: cmn.AISContainerName, Started: apc.Ptr(true)}}
-			Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
-			t3 := &aismeta.Snode{DaeID: "t3", DaeType: apc.Target, ControlNet: aismeta.NetInfo{Hostname: "ais-target-2"}}
+		}
+		t3 := &aismeta.Snode{DaeID: "t3", DaeType: apc.Target, ControlNet: aismeta.NetInfo{Hostname: "ais-target-2"}}
 
-			settled, err := r.outgoingTargetsSettled(ctx, ais, &aismeta.Smap{Tmap: aismeta.NodeMap{"t3": t3}}, []int32{2})
-			Expect(err).NotTo(HaveOccurred())
-			Expect(settled).To(BeTrue())
-		})
+		DescribeTable("for an outgoing target that is a cluster member",
+			func(pods map[string]*corev1.Pod, wantSettled bool) {
+				settled, err := r.outgoingTargetsSettled(ctx, ais, &aismeta.Smap{Tmap: aismeta.NodeMap{"t3": t3}}, pods, []int32{2})
+				Expect(err).NotTo(HaveOccurred())
+				Expect(settled).To(Equal(wantSettled))
+			},
+			Entry("waits when the pod is missing", map[string]*corev1.Pod{}, false),
+			Entry("waits when the pod is starting", map[string]*corev1.Pod{"ais-target-2": targetPod(false, corev1.ConditionFalse)}, false),
+			Entry("proceeds when the pod is ready", map[string]*corev1.Pod{"ais-target-2": targetPod(true, corev1.ConditionTrue)}, true),
+		)
 
 		DescribeTable("for an unschedulable target that left the cluster map without a decommission",
 			func(pvcPhases []corev1.PersistentVolumeClaimPhase, boundStatePVC, hostPath, wantSettled bool, wantEvent string) {
@@ -249,12 +250,10 @@ var _ = Describe("scaleDownMode", func() {
 				if boundStatePVC {
 					addPVC(cmn.StatePVCName(ais), corev1.ClaimBound)
 				}
-				Expect(k8sClient.Create(ctx, pod)).To(Succeed())
 				pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable}}
-				Expect(k8sClient.Status().Update(ctx, pod)).To(Succeed())
 				ais.Spec.TargetSpec.Mounts[0].UseHostPath = &hostPath
 
-				settled, err := r.outgoingTargetsSettled(ctx, ais, &aismeta.Smap{Tmap: aismeta.NodeMap{}}, []int32{2})
+				settled, err := r.outgoingTargetsSettled(ctx, ais, &aismeta.Smap{Tmap: aismeta.NodeMap{}}, map[string]*corev1.Pod{pod.Name: pod}, []int32{2})
 				Expect(err).NotTo(HaveOccurred())
 				Expect(settled).To(Equal(wantSettled))
 				if wantEvent == "" {
@@ -890,7 +889,7 @@ var _ = Describe("scaleDownMode", func() {
 			Expect(k8sClient.Status().Update(ctx, ss)).To(Succeed())
 
 			pod := &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{Name: "ais-target-2", Namespace: namespace},
+				ObjectMeta: metav1.ObjectMeta{Name: "ais-target-2", Namespace: namespace, Labels: target.SelectorLabels(ais)},
 				Spec: corev1.PodSpec{
 					Containers: []corev1.Container{{Name: cmn.AISContainerName, Image: "aisnode:test"}},
 				},
