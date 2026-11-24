@@ -3,8 +3,6 @@
 Helm charts for running [aisloader](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md) benchmarks as [Argo Workflows](https://argoproj.github.io/workflows/).
 
 > **Work in progress.** Charts, templates, and usage are subject to change.
-> The list step needs an `ais-util` image with aisloader `-list-out` support.
-> Until a released `ais-util` image includes it, set `images.ais-util` to an image built from the AIStore `main` branch.
 
 This Helmfile manages two releases in the `argo` namespace:
 
@@ -58,7 +56,7 @@ That user needs access to every bucket the workflow uses, such as the benchmark 
 Run `aisloader-bench` and write the names of the objects in `ais://get-test` to `ais://lists/run-1.txt`:
 
 ```bash
-$ printf 'bucket: ais://get-test\n' > conf.yaml
+$ printf 'bucket: ais://get-test\ncleanup: false' > conf.yaml
 $ argo -n argo submit --from workflowtemplate/aisloader-bench \
     -p config="$(cat conf.yaml)" -p listOut=ais://lists/run-1.txt --wait
 ```
@@ -72,6 +70,7 @@ $ argo -n argo submit --from workflowtemplate/aisloader-bench \
 
 ## Steps
 
+On each submission, `aisloader-bench` runs `aisloader -dry-run` to validate the parameters in `config`.
 Each optional step runs only when its parameter is set.
 
 ### List

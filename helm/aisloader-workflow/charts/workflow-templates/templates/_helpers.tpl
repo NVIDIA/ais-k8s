@@ -124,3 +124,13 @@ container:
     {{- . | trim | nindent 4 }}
   {{- end }}
 {{- end -}}
+
+{{/*
+Mount the submitted aisloader config as an artifact.
+*/}}
+{{- define "aisloader-workflow-templates.configArtifact" -}}
+- name: config
+  path: /etc/aisloader/config.yaml
+  raw:
+    data: "{{ "{{workflow.parameters.config}}" }}"
+{{- end -}}

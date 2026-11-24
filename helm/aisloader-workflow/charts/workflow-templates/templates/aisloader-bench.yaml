@@ -31,17 +31,30 @@ spec:
   templates:
     - name: main
       steps:
+        - - name: validate
+            template: validate
         - - name: list
             template: list
             when: "{{ "{{=workflow.parameters.listOut != ''}}" }}"
 
+    - name: validate
+      inputs:
+        artifacts:
+          {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [aisloader]
+        args:
+          - "-config=/etc/aisloader/config.yaml"
+          - "-dry-run"
+          # Satisfies aisloader's `split-reads` check when config omits `loaderid`.
+          # Each instance will receive its own ID at runtime.
+          - "-loaderid=0"
+
     - name: list
       inputs:
         artifacts:
-          - name: config
-            path: /etc/aisloader/config.yaml
-            raw:
-              data: "{{ "{{workflow.parameters.config}}" }}"
+          {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
       container:
         image: {{ index .Values.images "ais-util" }}
         command: [aisloader]
