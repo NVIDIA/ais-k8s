@@ -19,4 +19,4 @@ WORKERS=$(( (SPEC_COUNT / 2) < CPU_COUNT * 2 ? (SPEC_COUNT / 2) : CPU_COUNT * 2 
 [[ -z "$WORKERS" || "$WORKERS" -lt 1 ]] && WORKERS=1
 
 TEST_STORAGECLASS="${TEST_STORAGECLASS}" USE_EXISTING_CLUSTER=true \
-  ginkgo -vv -p --procs "$WORKERS" --label-filter="${LABELS}" -trace -coverprofile cover.out $current_dir/../tests/e2e/...
+  ginkgo -vv -p --procs "$WORKERS" --poll-progress-after=150s --label-filter="${LABELS}" -trace -coverprofile cover.out "$current_dir/../tests/e2e/..."

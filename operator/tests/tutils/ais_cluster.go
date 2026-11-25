@@ -47,12 +47,8 @@ type (
 		DisableTargetAntiAffinity bool
 		ProxyExternalAccess       bool
 		TargetExternalAccess      bool
-		EnableAdminClient         bool
 		EnableTargetPDB           bool
 		TLS                       *TLSArgs
-		PublicNetDNSMode          aisv1.PubNetDNSMode
-		ProxyNodeSelector         map[string]string
-		TargetNodeSelector        map[string]string
 		ShutdownCluster           bool
 		StateStorage              *aisv1.StateStorage
 		CleanupMetadata           bool
@@ -243,28 +239,12 @@ func newAISClusterCR(args *ClusterSpecArgs, mounts []aisv1.Mount) *aisv1.AIStore
 		spec.ProxySpec.Size = &args.ProxySize
 	}
 
-	if args.EnableAdminClient {
-		spec.AdminClient = &aisv1.AdminClientSpec{}
-	}
-
 	if args.EnableTargetPDB {
 		spec.TargetSpec.PodDisruptionBudget = &aisv1.PDBSpec{Enabled: true}
 	}
 
 	if args.TLS != nil {
 		spec.TLS = buildTLSSpec(args.TLS)
-	}
-
-	if args.PublicNetDNSMode != "" {
-		spec.PublicNetDNSMode = aisapc.Ptr(args.PublicNetDNSMode)
-	}
-
-	if args.ProxyNodeSelector != nil {
-		spec.ProxySpec.NodeSelector = args.ProxyNodeSelector
-	}
-
-	if args.TargetNodeSelector != nil {
-		spec.TargetSpec.NodeSelector = args.TargetNodeSelector
 	}
 
 	cluster := &aisv1.AIStore{

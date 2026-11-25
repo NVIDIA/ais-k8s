@@ -595,4 +595,32 @@ var _ = Describe("AIStore", func() {
 		Entry("enabled", aisapc.Ptr(true), true),
 		Entry("disabled", aisapc.Ptr(false), false),
 	)
+
+	DescribeTable("GetMinReadyTargets and GetMinReadyProxies", func(daemon DaemonSpec, nodes []string, wantSize, wantMinReady int32) {
+		ais := AIStore{
+			Spec: AIStoreSpec{ProxySpec: daemon, TargetSpec: TargetSpec{DaemonSpec: daemon}},
+			Status: AIStoreStatus{AutoScaleStatus: AutoScaleStatus{
+				ExpectedTargetNodes: nodes,
+				ExpectedProxyNodes:  nodes,
+			}},
+		}
+		Expect(ais.GetTargetSize()).To(Equal(wantSize))
+		Expect(ais.GetMinReadyTargets()).To(Equal(wantMinReady))
+		Expect(ais.GetProxySize()).To(Equal(wantSize))
+		Expect(ais.GetMinReadyProxies()).To(Equal(wantMinReady))
+	},
+		Entry("fixed size requires every daemon", DaemonSpec{Size: aisapc.Ptr[int32](3)}, nil, int32(3), int32(3)),
+		Entry("autoscaling tolerates maxUnavailable", DaemonSpec{
+			Size:          aisapc.Ptr[int32](-1),
+			AutoScaleConf: &AutoScaleConf{MaxUnavailable: aisapc.Ptr[int32](1)},
+		}, []string{"n0", "n1", "n2"}, int32(3), int32(2)),
+		Entry("autoscaling shrinks with the size limit", DaemonSpec{
+			Size:          aisapc.Ptr[int32](-1),
+			AutoScaleConf: &AutoScaleConf{SizeLimit: aisapc.Ptr[int32](2), MaxUnavailable: aisapc.Ptr[int32](1)},
+		}, []string{"n0", "n1", "n2"}, int32(2), int32(1)),
+		Entry("autoscaling keeps at least one daemon ready", DaemonSpec{
+			Size:          aisapc.Ptr[int32](-1),
+			AutoScaleConf: &AutoScaleConf{MaxUnavailable: aisapc.Ptr[int32](5)},
+		}, []string{"n0", "n1"}, int32(2), int32(1)),
+	)
 })

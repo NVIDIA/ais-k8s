@@ -22,6 +22,7 @@ import (
 	"github.com/ais-operator/internal/resources/ownerref"
 	mocks "github.com/ais-operator/internal/services/mocks"
 	"github.com/ais-operator/tests/tutils"
+	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	jsoniter "github.com/json-iterator/go"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -45,6 +46,13 @@ import (
 )
 
 var _ = Describe("AIStoreController", func() {
+	const (
+		aisName   = "ais"
+		namespace = "ais-ns"
+		nodeName  = "node-1"
+		nodeIP    = "10.0.0.1"
+	)
+
 	Describe("Reconcile", func() {
 		var (
 			r         *Reconciler
@@ -136,6 +144,19 @@ var _ = Describe("AIStoreController", func() {
 					err = c.Get(ctx, types.NamespacedName{Name: "ais", Namespace: namespace}, &reconciled)
 					Expect(err).ToNot(HaveOccurred())
 					Expect(reconciled.Annotations).To(HaveKeyWithValue(cmn.PodDerivedNodeIDsAnnotation, "true"))
+
+					By("Ensure that the RBAC, ConfigMaps, and headless Services have been created")
+					for _, obj := range []client.Object{cmn.ServiceAccount(ais), cmn.Role(ais), cmn.RoleBinding(ais)} {
+						Expect(c.Get(ctx, client.ObjectKeyFromObject(obj), obj)).To(Succeed())
+					}
+					for nsName, obj := range map[types.NamespacedName]client.Object{
+						proxy.ConfigMapNSName(ais):    &corev1.ConfigMap{},
+						target.ConfigMapNSName(ais):   &corev1.ConfigMap{},
+						ais.ProxyHeadlessSVCNSName():  &corev1.Service{},
+						ais.TargetHeadlessSVCNSName(): &corev1.Service{},
+					} {
+						Expect(c.Get(ctx, nsName, obj)).To(Succeed(), "%s", nsName)
+					}
 
 					By("Ensure that proxy Service has been created")
 					var proxyService corev1.Service
@@ -1096,10 +1117,6 @@ var _ = Describe("AIStoreController", func() {
 	})
 	Describe("cluster certificate hosts", func() {
 		const (
-			aisName     = "ais"
-			namespace   = "ais-ns"
-			nodeName    = "node-1"
-			nodeIP      = "10.0.0.1"
 			targetLBIP  = "203.0.113.10"
 			proxyLBHost = "proxy-lb.example.com"
 			autoNode    = "auto-node"
@@ -1121,14 +1138,10 @@ var _ = Describe("AIStoreController", func() {
 			return &aisv1.TLSSpec{Public: &aisv1.PublicTLSSpec{SecretName: apc.Ptr("pub")}}
 		}
 
+		node := newTestNode(nodeName, nodeIP)
+
 		DescribeTable("adds only the hosts that the spec advertises",
 			func(ctx SpecContext, mode aisv1.PubNetDNSMode, configure func(*aisv1.AIStore), want ...string) {
-				node := &corev1.Node{
-					ObjectMeta: metav1.ObjectMeta{Name: nodeName},
-					Status: corev1.NodeStatus{Addresses: []corev1.NodeAddress{
-						{Type: corev1.NodeInternalIP, Address: nodeIP},
-					}},
-				}
 				c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(
 					node,
 					lbService(target.ServiceLabelLB, corev1.LoadBalancerIngress{IP: targetLBIP}),
@@ -1213,14 +1226,141 @@ var _ = Describe("AIStoreController", func() {
 					a.Spec.TLS = publicTLS()
 				}),
 		)
+
+		It("excludes nodes that do not match the node selector", func(ctx SpecContext) {
+			selected := newTestNode(nodeName, nodeIP)
+			selected.Labels = map[string]string{"ais-node": "true"}
+			other := newTestNode("node-2", "10.0.0.2")
+			c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(selected, other).Build()
+			r := &Reconciler{k8sClient: aisclient.NewClient(c, scheme.Scheme)}
+			ais := &aisv1.AIStore{
+				ObjectMeta: metav1.ObjectMeta{Name: aisName, Namespace: namespace},
+				Spec: aisv1.AIStoreSpec{
+					PublicNetDNSMode: apc.Ptr(aisv1.PubNetDNSModeIP),
+					TLS:              &aisv1.TLSSpec{Certificate: &aisv1.TLSCertificateConfig{}},
+					TargetSpec: aisv1.TargetSpec{DaemonSpec: aisv1.DaemonSpec{
+						HostPort:     apc.Ptr[int32](51081),
+						NodeSelector: map[string]string{"ais-node": "true"},
+					}},
+				},
+			}
+
+			hosts, err := r.clusterCertHosts(ctx, ais)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(hosts).To(ConsistOf(nodeIP))
+			Expect(r.nodeAffectsTLSCertificate(ctx, selected, ais)).To(BeTrue())
+			Expect(r.nodeAffectsTLSCertificate(ctx, other, ais)).To(BeFalse())
+		})
+	})
+
+	Describe("Reconcile with a fake client", func() {
+		var (
+			c   client.Client
+			r   *Reconciler
+			key = types.NamespacedName{Name: aisName, Namespace: namespace}
+		)
+
+		BeforeEach(func(ctx SpecContext) {
+			c = fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(newTestNode(nodeName, nodeIP)).
+				WithStatusSubresource(&aisv1.AIStore{}).Build()
+			mockCtrl := gomock.NewController(GinkgoT())
+			clientManager := mocks.NewMockAISClientManagerInterface(mockCtrl)
+			clientManager.EXPECT().GetClient(gomock.Any(), gomock.Any()).
+				Return(mocks.NewMockAIStoreClientInterface(mockCtrl), nil).AnyTimes()
+			r = NewReconciler(aisclient.NewClient(c, scheme.Scheme), &events.FakeRecorder{}, ctrl.Log, clientManager)
+
+			Expect(c.Create(ctx, &aisv1.AIStore{
+				ObjectMeta: metav1.ObjectMeta{Name: aisName, Namespace: namespace},
+				Spec: aisv1.AIStoreSpec{
+					InitImage:    "init:test",
+					NodeImage:    "node:test",
+					StateStorage: &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/ais"}},
+					TLS:          &aisv1.TLSSpec{Certificate: &aisv1.TLSCertificateConfig{}},
+					ProxySpec:    aisv1.DaemonSpec{Size: apc.Ptr[int32](1)},
+					TargetSpec: aisv1.TargetSpec{
+						DaemonSpec: aisv1.DaemonSpec{Size: apc.Ptr[int32](1), HostPort: apc.Ptr[int32](51081)},
+						Mounts:     []aisv1.Mount{{Path: "/data"}},
+					},
+				},
+			})).To(Succeed())
+		})
+
+		// updateAndReconcile applies `mutate` to the stored AIStore and reconciles it. The first pass only
+		// adds the finalizer, so it reconciles twice.
+		updateAndReconcile := func(ctx SpecContext, mutate func(*aisv1.AIStore)) *aisv1.AIStore {
+			ais := &aisv1.AIStore{}
+			Expect(c.Get(ctx, key, ais)).To(Succeed())
+			mutate(ais)
+			Expect(c.Update(ctx, ais)).To(Succeed())
+			for range 2 {
+				_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+				Expect(err).ToNot(HaveOccurred())
+			}
+			return ais
+		}
+
+		It("rewrites the Certificate SANs as the public network DNS mode changes", func(ctx SpecContext) {
+			for _, step := range []struct {
+				mode                 aisv1.PubNetDNSMode
+				wantName, wantIPAddr bool
+			}{
+				{aisv1.PubNetDNSModeNode, true, false},
+				{aisv1.PubNetDNSModeIP, false, true},
+			} {
+				ais := updateAndReconcile(ctx, func(a *aisv1.AIStore) { a.Spec.PublicNetDNSMode = apc.Ptr(step.mode) })
+
+				cert := &certmanagerv1.Certificate{}
+				Expect(c.Get(ctx, client.ObjectKeyFromObject(cmn.TLSCertificate(ais)), cert)).To(Succeed())
+				Expect(slices.Contains(cert.Spec.DNSNames, nodeName)).To(Equal(step.wantName), "mode %s", step.mode)
+				Expect(slices.Contains(cert.Spec.IPAddresses, nodeIP)).To(Equal(step.wantIPAddr), "mode %s", step.mode)
+			}
+		})
+
+		It("records schedulable and pod-running nodes as the autoscale target nodes", func(ctx SpecContext) {
+			newLabeledNode := func(name string, taints ...corev1.Taint) *corev1.Node {
+				node := newTestNode(name, "10.0.1.1")
+				node.Labels = map[string]string{"ais-node": "true"}
+				node.Spec.Taints = taints
+				return node
+			}
+			noSchedule := corev1.Taint{Key: "dedicated", Effect: corev1.TaintEffectNoSchedule}
+			// node-1 from BeforeEach has no label. node-c is tainted and runs no pod.
+			for _, node := range []*corev1.Node{
+				newLabeledNode("node-a"), newLabeledNode("node-b", noSchedule), newLabeledNode("node-c", noSchedule),
+			} {
+				Expect(c.Create(ctx, node)).To(Succeed())
+			}
+			// node-b is tainted but still runs a target pod, so it stays in the expected nodes.
+			podLabels := target.SelectorLabels(&aisv1.AIStore{ObjectMeta: metav1.ObjectMeta{Name: aisName}})
+			podLabels[ownerref.ManagedByLabel] = ownerref.ManagedByValue
+			Expect(c.Create(ctx, &corev1.Pod{
+				ObjectMeta: metav1.ObjectMeta{Name: "ais-target-0", Namespace: namespace, Labels: podLabels},
+				Spec:       corev1.PodSpec{NodeName: "node-b"},
+			})).To(Succeed())
+
+			updateAndReconcile(ctx, func(a *aisv1.AIStore) {
+				a.Spec.TargetSpec.Size = apc.Ptr[int32](-1)
+				a.Spec.TargetSpec.NodeSelector = map[string]string{"ais-node": "true"}
+			})
+
+			ais := &aisv1.AIStore{}
+			Expect(c.Get(ctx, key, ais)).To(Succeed())
+			Expect(ais.Status.AutoScaleStatus.ExpectedTargetNodes).To(Equal([]string{"node-a", "node-b"}))
+		})
+
+		It("creates the admin client Deployment when enabled and removes it when disabled", func(ctx SpecContext) {
+			for _, enabled := range []bool{true, false} {
+				ais := updateAndReconcile(ctx, func(a *aisv1.AIStore) {
+					a.Spec.AdminClient = &aisv1.AdminClientSpec{Enabled: apc.Ptr(enabled)}
+				})
+
+				err := c.Get(ctx, adminclient.DeploymentNSName(ais), &appsv1.Deployment{})
+				Expect(k8serrors.IsNotFound(err)).To(Equal(!enabled))
+			}
+		})
 	})
 
 	Describe("client ServiceAccount lifecycle", func() {
-		const (
-			aisName   = "ais"
-			namespace = "ais-ns"
-		)
-
 		newAIS := func() *aisv1.AIStore {
 			return &aisv1.AIStore{ObjectMeta: metav1.ObjectMeta{
 				Name: aisName, Namespace: namespace, UID: "ais-uid",
@@ -1429,6 +1569,15 @@ func createStatefulSets(ctx context.Context, c client.Client, ais *aisv1.AIStore
 		ss.Status.Replicas = *ss.Spec.Replicas
 		ss.Status.ObservedGeneration = ss.Generation
 		Expect(c.Status().Update(ctx, &ss)).To(Succeed())
+	}
+}
+
+func newTestNode(name, ip string) *corev1.Node {
+	return &corev1.Node{
+		ObjectMeta: metav1.ObjectMeta{Name: name},
+		Status: corev1.NodeStatus{Addresses: []corev1.NodeAddress{
+			{Type: corev1.NodeInternalIP, Address: ip},
+		}},
 	}
 }
 

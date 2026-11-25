@@ -9,7 +9,6 @@ import (
 
 	authnres "github.com/ais-operator/internal/resources/aisauth"
 	"github.com/ais-operator/tests/tutils"
-	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
@@ -55,23 +54,7 @@ var _ = Describe("Run AIStoreAuth Controller", func() {
 	})
 
 	It("Should serve AuthN over TLS from an operator-managed certificate", func(ctx context.Context) {
-		issuer := &certmanagerv1.Issuer{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      "test-authn-selfsigned-issuer",
-				Namespace: authnArgs.Namespace,
-			},
-			Spec: certmanagerv1.IssuerSpec{
-				IssuerConfig: certmanagerv1.IssuerConfig{
-					SelfSigned: &certmanagerv1.SelfSignedIssuer{},
-				},
-			},
-		}
-		_, err := WorkerCfg.K8sClient.CreateResourceIfNotExists(ctx, nil, issuer)
-		Expect(err).To(BeNil())
-		defer func() {
-			_, delErr := WorkerCfg.K8sClient.DeleteResourceIfExists(context.Background(), issuer)
-			Expect(delErr).To(BeNil())
-		}()
+		issuer := createSelfSignedIssuer(ctx, "test-authn-selfsigned-issuer", authnArgs.Namespace)
 
 		authnArgs.TLS = &tutils.TLSArgs{IssuerName: issuer.Name, IssuerKind: "Issuer"}
 		as := newAuthNServer(AISTestCfg, WorkerCfg.K8sClient, authnArgs)

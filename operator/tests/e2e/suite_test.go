@@ -24,10 +24,12 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	_ "k8s.io/client-go/plugin/pkg/client/auth/gcp"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/cache"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
@@ -197,3 +199,25 @@ var _ = SynchronizedAfterSuite(
 		}
 	},
 )
+
+// createSelfSignedIssuer creates a cert-manager Issuer that the spec deletes on exit.
+func createSelfSignedIssuer(ctx context.Context, name, namespace string) *certmanagerv1.Issuer {
+	issuer := &certmanagerv1.Issuer{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: namespace},
+		Spec: certmanagerv1.IssuerSpec{
+			IssuerConfig: certmanagerv1.IssuerConfig{SelfSigned: &certmanagerv1.SelfSignedIssuer{}},
+		},
+	}
+	exists, err := WorkerCfg.K8sClient.CreateResourceIfNotExists(ctx, nil, issuer)
+	Expect(err).To(BeNil())
+	if exists {
+		Expect(WorkerCfg.K8sClient.Get(ctx, client.ObjectKeyFromObject(issuer), issuer)).To(Succeed())
+		Expect(issuer.Spec.SelfSigned).NotTo(BeNil(), "existing Issuer %q is not self-signed", name)
+		return issuer
+	}
+	DeferCleanup(func() {
+		_, delErr := WorkerCfg.K8sClient.DeleteResourceIfExists(context.Background(), issuer)
+		Expect(delErr).To(BeNil())
+	})
+	return issuer
+}

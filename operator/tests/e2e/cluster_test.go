@@ -15,15 +15,11 @@ import (
 	"github.com/NVIDIA/aistore/cmn/cos"
 	aistutils "github.com/NVIDIA/aistore/tools"
 	aisxact "github.com/NVIDIA/aistore/xact"
-	aisv1 "github.com/ais-operator/api/aistore/v1beta1"
 	"github.com/ais-operator/internal/resources/aistore/proxy"
 	"github.com/ais-operator/internal/resources/aistore/target"
 	"github.com/ais-operator/tests/tutils"
-	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	clientpkg "sigs.k8s.io/controller-runtime/pkg/client"
 )
 
 var _ = Describe("Run Controller", func() {
@@ -31,45 +27,6 @@ var _ = Describe("Run Controller", func() {
 
 	BeforeEach(func() {
 		cluArgs = tutils.NewClusterSpecArgs(AISTestCfg, WorkerCfg.TestNSName)
-	})
-
-	Context("Deploy and feature toggles", Ordered, func() {
-		var cc *clientCluster
-
-		BeforeAll(func(ctx context.Context) {
-			cc = newClientCluster(ctx, AISTestCfg, WorkerCfg.K8sClient, cluArgs)
-			cc.create(ctx)
-		})
-
-		AfterAll(func(ctx context.Context) {
-			cc.printLogs(ctx)
-			cc.destroyAndCleanup()
-			cc.waitForResourceDeletion(ctx)
-		})
-
-		It("Should have all required K8s resources", func(ctx context.Context) {
-			cc.waitForResources(ctx)
-		})
-
-		It("Should deploy admin client when enabled", func(ctx context.Context) {
-			cc.enableAdminClient(ctx)
-			cc.verifyAdminClientExists(ctx)
-		})
-
-		It("Should remove admin client when disabled", func(ctx context.Context) {
-			cc.disableAdminClient(ctx)
-			cc.verifyAdminClientDeleted(ctx)
-		})
-
-		It("Should deploy target PDB when enabled", func(ctx context.Context) {
-			cc.enableTargetPDB(ctx)
-			cc.verifyTargetPDBExists(ctx)
-		})
-
-		It("Should remove target PDB when disabled", func(ctx context.Context) {
-			cc.disableTargetPDB(ctx)
-			cc.verifyTargetPDBDeleted(ctx)
-		})
 	})
 
 	Context("Deploy and Destroy cluster with externalLB", func() {
@@ -93,63 +50,13 @@ var _ = Describe("Run Controller", func() {
 		})
 	})
 
-	Context("TLS Certificate", Ordered, func() {
-		nodeSelector := map[string]string{"ais-node": "true"}
+	It("Should become ready with an operator-managed certificate", func(ctx context.Context) {
+		issuer := createSelfSignedIssuer(ctx, "test-selfsigned-issuer", cluArgs.Namespace)
 
-		var (
-			issuer        *certmanagerv1.Issuer
-			cc            *clientCluster
-			expectedNames []string
-			expectedIPs   []string
-		)
-
-		BeforeAll(func(ctx context.Context) {
-			issuer = &certmanagerv1.Issuer{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "test-selfsigned-issuer",
-					Namespace: cluArgs.Namespace,
-				},
-				Spec: certmanagerv1.IssuerSpec{
-					IssuerConfig: certmanagerv1.IssuerConfig{
-						SelfSigned: &certmanagerv1.SelfSignedIssuer{},
-					},
-				},
-			}
-			_, err := WorkerCfg.K8sClient.CreateResourceIfNotExists(ctx, nil, issuer)
-			Expect(err).To(BeNil())
-
-			expectedNames, expectedIPs = tutils.GetNodeNamesAndIPs(ctx, WorkerCfg.K8sClient, nodeSelector)
-			Expect(expectedNames).NotTo(BeEmpty(), "test cluster must have at least one node labeled ais-node=true")
-
-			cluArgs.TLS = &tutils.TLSArgs{IssuerName: issuer.Name, IssuerKind: "Issuer"}
-			cluArgs.ProxyNodeSelector = nodeSelector
-			cluArgs.TargetNodeSelector = nodeSelector
-			cc = newClientCluster(ctx, AISTestCfg, WorkerCfg.K8sClient, cluArgs)
-			cc.create(ctx)
-			cc.waitForResources(ctx)
-		})
-
-		AfterAll(func(ctx context.Context) {
-			cc.printLogs(ctx)
-			cc.destroyAndCleanup()
-			_, err := WorkerCfg.K8sClient.DeleteResourceIfExists(ctx, issuer)
-			Expect(err).To(BeNil())
-		})
-
-		It("Should include node names as SANs when publicNetDNSMode=Node", func(ctx context.Context) {
-			cc.setPublicNetDNSMode(ctx, aisv1.PubNetDNSModeNode)
-			cc.verifyCertSANs(ctx, aisv1.PubNetDNSModeNode, expectedNames, expectedIPs)
-		})
-
-		It("Should include node IPs as SANs when publicNetDNSMode=IP", func(ctx context.Context) {
-			cc.setPublicNetDNSMode(ctx, aisv1.PubNetDNSModeIP)
-			cc.verifyCertSANs(ctx, aisv1.PubNetDNSModeIP, expectedNames, expectedIPs)
-		})
-
-		It("Should omit node-derived SANs when publicNetDNSMode=Pod", func(ctx context.Context) {
-			cc.setPublicNetDNSMode(ctx, aisv1.PubNetDNSModePod)
-			cc.verifyCertSANs(ctx, aisv1.PubNetDNSModePod, expectedNames, expectedIPs)
-		})
+		cluArgs.TLS = &tutils.TLSArgs{IssuerName: issuer.Name, IssuerKind: "Issuer"}
+		cc := newClientCluster(ctx, AISTestCfg, WorkerCfg.K8sClient, cluArgs)
+		// cert-manager keeps the certificate Secret after the Certificate is deleted, so skip the deletion wait.
+		cc.createAndDestroyCluster(ctx, func() { cc.waitForResources(ctx) }, nil)
 	})
 
 	Context("Multiple Deployments", func() {
@@ -381,76 +288,6 @@ var _ = Describe("Run Controller", func() {
 
 			By("Revert scale back to original size")
 			cc.scale(ctx, true, -1)
-		})
-	})
-
-	Context("Autoscaling", func() {
-		It("Should defer target scale-down when unavailable targets are within maxUnavailable", func(ctx context.Context) {
-			const targetCount = 3
-			cluArgs.Size = 1
-			cluArgs.ProxySize = 1
-			cluArgs.TargetSize = -1
-			cluArgs.MaxTargets = targetCount
-			cluArgs.TargetNodeSelector = map[string]string{"ais-node": "true"}
-
-			cc := newClientCluster(ctx, AISTestCfg, WorkerCfg.K8sClient, cluArgs)
-			sizeLimit := int32(3)
-			maxUnavailable := int32(1)
-			cc.cluster.Spec.TargetSpec.AutoScaleConf = &aisv1.AutoScaleConf{
-				SizeLimit:      aisapc.Ptr(sizeLimit),
-				MaxUnavailable: aisapc.Ptr(maxUnavailable),
-			}
-			defer func() {
-				cc.printLogs(ctx)
-				cc.destroyAndCleanup()
-			}()
-			cc.create(ctx)
-
-			Eventually(func(ctx context.Context) int32 {
-				ss, err := cc.k8sClient.GetStatefulSet(ctx, target.StatefulSetNSName(cc.cluster))
-				if err != nil || ss.Spec.Replicas == nil {
-					return -1
-				}
-				return *ss.Spec.Replicas
-			}, clusterUpdateTimeout, clusterUpdateInterval).WithContext(ctx).Should(Equal(int32(targetCount)))
-
-			By("Making target-1 unavailable before reducing autoscale desired size")
-			cc.makeTargetUnschedulable(ctx, 1)
-
-			By("Waiting for the StatefulSet to report the target unavailable")
-			Eventually(func(ctx context.Context) bool {
-				ss, err := cc.k8sClient.GetStatefulSet(ctx, target.StatefulSetNSName(cc.cluster))
-				if err != nil || ss.Spec.Replicas == nil {
-					return false
-				}
-				// Settled count with exactly one unavailable target, so the scale-down is
-				// evaluated against the disruption rather than a stale healthy snapshot.
-				return *ss.Spec.Replicas == int32(targetCount) &&
-					ss.Status.Replicas == int32(targetCount) &&
-					ss.Status.ReadyReplicas == int32(targetCount-1)
-			}, clusterUpdateTimeout, clusterUpdateInterval).WithContext(ctx).Should(BeTrue())
-
-			By("Reducing autoscale target size while one target is unavailable")
-			cc.fetchLatestCluster(ctx)
-			patch := clientpkg.MergeFrom(cc.cluster.DeepCopy())
-			sizeLimit = targetCount - 1
-			cc.cluster.Spec.TargetSpec.AutoScaleConf.SizeLimit = aisapc.Ptr(sizeLimit)
-			Expect(cc.k8sClient.Patch(ctx, cc.cluster, patch)).To(Succeed())
-
-			By("Verifying scale-down is deferred and the cluster remains Ready")
-			Consistently(func(ctx context.Context) int32 {
-				ss, err := cc.k8sClient.GetStatefulSet(ctx, target.StatefulSetNSName(cc.cluster))
-				Expect(err).To(BeNil())
-				return *ss.Spec.Replicas
-			}, 20*time.Second, clusterUpdateInterval).WithContext(ctx).Should(Equal(int32(targetCount)))
-			Consistently(func(ctx context.Context) bool {
-				ais, err := cc.k8sClient.GetAIStoreCR(ctx, cc.cluster.NamespacedName())
-				if err != nil {
-					return false
-				}
-				readyCond := tutils.GetClusterReadyCondition(ais)
-				return ais.Status.State == aisv1.ClusterReady && readyCond != nil && readyCond.Status == metav1.ConditionTrue
-			}, 20*time.Second, clusterUpdateInterval).WithContext(ctx).Should(BeTrue())
 		})
 	})
 

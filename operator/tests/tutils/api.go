@@ -43,7 +43,18 @@ type PVData struct {
 	size         resource.Quantity
 }
 
+const (
+	resExistenceTimeout  = time.Minute
+	resExistenceInterval = 2 * time.Second
+)
+
+// CheckResExistence waits for the cluster's resources to exist or not exist.
+// `intervals` are the timeout and polling interval passed to `gomega.Eventually`.
 func CheckResExistence(ctx context.Context, cluster *aisv1.AIStore, aisCfg *AISTestCfg, k8sClient *aisclient.K8sClient, exists bool, intervals ...interface{}) {
+	// A context-bound Eventually without a timeout waits until the context ends.
+	if len(intervals) == 0 {
+		intervals = []interface{}{resExistenceTimeout, resExistenceInterval}
+	}
 	condition := BeTrue()
 	if !exists {
 		condition = BeFalse()
@@ -105,20 +116,6 @@ func DestroyResource(ctx context.Context, client *aisclient.K8sClient,
 	_, err := client.DeleteResourceIfExists(ctx, obj)
 	Expect(err).Should(Succeed())
 	EventuallyResourceExists(ctx, client, obj, BeFalse(), intervals...)
-}
-
-// GetNodeNamesAndIPs returns names and primary IPs of nodes matching the given selector.
-func GetNodeNamesAndIPs(ctx context.Context, c *aisclient.K8sClient, selector map[string]string) (names, ips []string) {
-	matched, err := c.ListNodesMatchingSelector(ctx, selector)
-	Expect(err).To(BeNil())
-	for i := range matched.Items {
-		node := &matched.Items[i]
-		names = append(names, node.Name)
-		if ip := aisclient.NodePrimaryIP(node); ip != "" {
-			ips = append(ips, ip)
-		}
-	}
-	return names, ips
 }
 
 func DestroyPV(ctx context.Context, client *aisclient.K8sClient, pvs []*corev1.PersistentVolume) {

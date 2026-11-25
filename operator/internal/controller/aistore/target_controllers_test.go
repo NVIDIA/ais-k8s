@@ -24,13 +24,18 @@ import (
 	"go.uber.org/mock/gomock"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
+	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/rand"
+	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/tools/events"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
 )
 
 var _ = Describe("prepareTargetForRollout", func() {
@@ -803,6 +808,23 @@ var _ = Describe("scaleDownMode", func() {
 			Entry("with more unavailable targets than maxUnavailable", []int32{0, 1}),
 		)
 
+		It("decides from the live StatefulSet status instead of the caller's snapshot", func() {
+			snapshot := ss.DeepCopy()
+			// The live StatefulSet still has a terminating pod.
+			ss.Status.Replicas = 4
+			Expect(k8sClient.Status().Update(ctx, ss)).To(Succeed())
+			createTargetPod(2, readyStatus())
+
+			result, err := r.handleTargetScaling(ctx, ais, snapshot)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(result.IsZero()).To(BeTrue())
+
+			updated := &appsv1.StatefulSet{}
+			Expect(k8sClient.Get(ctx, target.StatefulSetNSName(ais), updated)).To(Succeed())
+			Expect(*updated.Spec.Replicas).To(Equal(int32(3)))
+			Expect(recorder.Events).To(Receive(ContainSubstring("settling")))
+		})
+
 		It("keeps no targets above the desired size when maxUnavailable is 0", func() {
 			ais.Spec.TargetSpec.AutoScaleConf.MaxUnavailable = apc.Ptr[int32](0)
 			setTargetPodStatus(1, unreadyStatus())
@@ -1097,5 +1119,78 @@ var _ = Describe("handleTargetState", func() {
 
 		ss = getStatefulSet(ctx, ais, k8sClient, "ais-target")
 		Expect(*ss.Spec.Replicas).To(Equal(int32(1)))
+	})
+})
+
+var _ = Describe("handleTargetState PodDisruptionBudget", func() {
+	It("creates the PodDisruptionBudget when enabled and removes it when disabled", func(ctx SpecContext) {
+		ais := &aisv1.AIStore{ObjectMeta: metav1.ObjectMeta{Name: "ais", Namespace: "ais-ns", UID: "ais-uid"}}
+		// A stale status makes handleTargetState return right after it reconciles the PDB.
+		ss := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{
+			Name: target.StatefulSetNSName(ais).Name, Namespace: "ais-ns", Generation: 1,
+		}}
+		c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(ss).Build()
+		r := &Reconciler{k8sClient: aisclient.NewClient(c, scheme.Scheme)}
+		pdb := &policyv1.PodDisruptionBudget{}
+
+		ais.Spec.TargetSpec.PodDisruptionBudget = &aisv1.PDBSpec{Enabled: true}
+		_, err := r.handleTargetState(ctx, ais)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(c.Get(ctx, target.PDBNSName(ais), pdb)).To(Succeed())
+		Expect(metav1.IsControlledBy(pdb, ais)).To(BeTrue())
+
+		ais.Spec.TargetSpec.PodDisruptionBudget.Enabled = false
+		_, err = r.handleTargetState(ctx, ais)
+		Expect(err).ToNot(HaveOccurred())
+		Expect(k8serrors.IsNotFound(c.Get(ctx, target.PDBNSName(ais), pdb))).To(BeTrue())
+	})
+})
+
+var _ = Describe("handleTargetState with an unavailable autoscale target", func() {
+	It("keeps every target while a target within the desired size stays unavailable", func(ctx SpecContext) {
+		ais := &aisv1.AIStore{
+			ObjectMeta: metav1.ObjectMeta{Name: "ais", Namespace: "ais-ns", UID: "ais-uid"},
+			Spec: aisv1.AIStoreSpec{
+				InitImage:    "init:test",
+				NodeImage:    "node:test",
+				StateStorage: &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/ais"}},
+				TargetSpec: aisv1.TargetSpec{
+					DaemonSpec: aisv1.DaemonSpec{Size: apc.Ptr[int32](-1)},
+					Mounts:     []aisv1.Mount{{Path: "/data"}},
+				},
+			},
+		}
+		ais.Spec.TargetSpec.AutoScaleConf = &aisv1.AutoScaleConf{
+			SizeLimit:      apc.Ptr[int32](3),
+			MaxUnavailable: apc.Ptr[int32](1),
+		}
+		// The desired size is 2 while the StatefulSet holds 3 targets and target 1 is unavailable.
+		ais.Status.AutoScaleStatus.ExpectedTargetNodes = []string{"n0", "n1"}
+
+		ss := target.NewTargetSS(ais, 3)
+		ss.Generation = 1
+		ss.Spec.UpdateStrategy.Type = appsv1.OnDeleteStatefulSetStrategyType
+		ss.Status = appsv1.StatefulSetStatus{ObservedGeneration: 1, Replicas: 3, ReadyReplicas: 2}
+		objs := make([]client.Object, 0, 4)
+		objs = append(objs, ss)
+		for idx := range int32(3) {
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{
+				Name: target.PodName(ais, idx), Namespace: ais.Namespace, Labels: target.SelectorLabels(ais),
+			}}
+			if idx != 1 {
+				pod.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodReady, Status: corev1.ConditionTrue}}
+			}
+			objs = append(objs, pod)
+		}
+		c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(objs...).Build()
+		r := &Reconciler{k8sClient: aisclient.NewClient(c, scheme.Scheme), recorder: events.NewFakeRecorder(8)}
+
+		// A zero result keeps the cluster Ready instead of requeueing it as Upgrading.
+		for range 2 {
+			result, err := r.handleTargetState(ctx, ais)
+			Expect(err).ToNot(HaveOccurred())
+			Expect(result.IsZero()).To(BeTrue())
+			Expect(*getStatefulSet(ctx, ais, c, ss.Name).Spec.Replicas).To(Equal(int32(3)))
+		}
 	})
 })
