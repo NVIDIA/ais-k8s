@@ -46,7 +46,6 @@ type AuthNSpecArgs struct {
 	AdminSecretName string
 	AdminPassword   string
 	TLS             *TLSArgs
-	DeletionPolicy  authv1alpha1.PersistenceDeletionPolicy
 }
 
 func NewAuthNSpecArgs(testCfg *AISTestCfg, namespace string) *AuthNSpecArgs {
@@ -82,9 +81,8 @@ func NewAIStoreAuth(args *AuthNSpecArgs) *authv1alpha1.AIStoreAuth {
 			Log: &authv1alpha1.LogSpec{Level: aisapc.Ptr(authNLogLevel)},
 		},
 		Persistence: authv1alpha1.PersistenceSpec{
-			Size:           &storageSize,
-			StorageClass:   aisapc.Ptr(args.StorageClass),
-			DeletionPolicy: args.DeletionPolicy,
+			Size:         &storageSize,
+			StorageClass: aisapc.Ptr(args.StorageClass),
 		},
 		Deployment: authv1alpha1.DeploymentSpec{
 			Container: authv1alpha1.ContainerSpec{

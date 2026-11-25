@@ -87,7 +87,7 @@ var _ = Describe("AIStoreAuthReconciler", Label("short"), func() {
 		Expect(reconciler.client.Get(ctx, authnres.PVCNSName(authn), pvc)).To(Succeed())
 		Expect(pvc.OwnerReferences).To(HaveLen(1))
 		Expect(pvc.OwnerReferences[0].Name).To(Equal(authn.Name))
-		Expect(pvc.Spec.StorageClassName).To(HaveValue(Equal("openebs-hostpath")))
+		Expect(pvc.Spec.StorageClassName).To(HaveValue(Equal(*authn.Spec.Persistence.StorageClass)))
 		Expect(pvc.Spec.VolumeName).To(BeEmpty())
 	})
 
@@ -111,8 +111,67 @@ var _ = Describe("AIStoreAuthReconciler", Label("short"), func() {
 		Expect(deployment.OwnerReferences).To(HaveLen(1))
 		Expect(deployment.OwnerReferences[0].Controller).To(HaveValue(BeTrue()))
 		Expect(deployment.OwnerReferences[0].Name).To(Equal(authn.Name))
-		Expect(deployment.Spec.Replicas).To(HaveValue(Equal(int32(1))))
+		Expect(deployment.Spec.Replicas).To(HaveValue(Equal(authnres.DeploymentReplicas)))
 		Expect(deployment.Spec.Strategy.Type).To(Equal(appsv1.RecreateDeploymentStrategyType))
+		Expect(deployment.Spec.Template.Spec.Containers).To(HaveLen(1))
+		Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal(authn.Spec.Deployment.Container.Image))
+	})
+
+	It("restores an out-of-band edit of the rendered config without changing the Deployment", func() {
+		req := ctrl.Request{NamespacedName: authnNSName(authn)}
+		_, err := reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+
+		cm := &corev1.ConfigMap{}
+		Expect(reconciler.client.Get(ctx, authnres.ConfigMapNSName(authn), cm)).To(Succeed())
+		rendered := cm.Data[authnres.AuthnJSONKey]
+		Expect(rendered).NotTo(BeEmpty())
+		before := &appsv1.Deployment{}
+		Expect(reconciler.client.Get(ctx, authnres.DeploymentNSName(authn), before)).To(Succeed())
+
+		cm.Data[authnres.AuthnJSONKey] = "{}"
+		Expect(reconciler.client.Update(ctx, cm)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(reconciler.client.Get(ctx, authnres.ConfigMapNSName(authn), cm)).To(Succeed())
+		Expect(cm.Data[authnres.AuthnJSONKey]).To(Equal(rendered))
+		after := &appsv1.Deployment{}
+		Expect(reconciler.client.Get(ctx, authnres.DeploymentNSName(authn), after)).To(Succeed())
+		Expect(after.Spec).To(Equal(before.Spec))
+	})
+
+	It("wires an operator-managed TLS Certificate in and out of the Deployment and service URL", func() {
+		req := ctrl.Request{NamespacedName: authnNSName(authn)}
+		stored := &authv1alpha1.AIStoreAuth{}
+		Expect(reconciler.client.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+		stored.Spec.TLS = &authv1alpha1.TLSSpec{
+			Certificate: &authv1alpha1.TLSCertificateConfig{
+				IssuerRef: authv1alpha1.CertIssuerRef{Name: "ca-issuer"},
+			},
+		}
+		Expect(reconciler.client.Update(ctx, stored)).To(Succeed())
+		_, err := reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+
+		Expect(reconciler.client.Get(ctx, authnres.CertificateNSName(authn), &certmanagerv1.Certificate{})).To(Succeed())
+		deployment := &appsv1.Deployment{}
+		Expect(reconciler.client.Get(ctx, authnres.DeploymentNSName(authn), deployment)).To(Succeed())
+		Expect(tlsVolumeSecretName(deployment)).To(Equal(stored.GetTLSSecretName()))
+		Expect(reconciler.client.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+		Expect(stored.Status.ServiceURL).To(Equal(authnres.ServiceURL(stored)))
+
+		stored.Spec.TLS = nil
+		Expect(reconciler.client.Update(ctx, stored)).To(Succeed())
+		_, err = reconciler.Reconcile(ctx, req)
+		Expect(err).NotTo(HaveOccurred())
+
+		err = reconciler.client.Get(ctx, authnres.CertificateNSName(authn), &certmanagerv1.Certificate{})
+		Expect(k8serrors.IsNotFound(err)).To(BeTrue())
+		Expect(reconciler.client.Get(ctx, authnres.DeploymentNSName(authn), deployment)).To(Succeed())
+		Expect(tlsVolumeSecretName(deployment)).To(BeEmpty())
+		Expect(reconciler.client.Get(ctx, req.NamespacedName, stored)).To(Succeed())
+		Expect(stored.Status.ServiceURL).To(Equal(authnres.ServiceURL(stored)))
 	})
 
 	It("creates external Services when enabled and removes owned ones when disabled", func() {
@@ -170,7 +229,7 @@ var _ = Describe("AIStoreAuthReconciler", Label("short"), func() {
 		_, err = reconciler.Reconcile(ctx, req)
 		Expect(err).NotTo(HaveOccurred())
 		Expect(reconciler.client.Get(ctx, authnres.DeploymentNSName(authn), deployment)).To(Succeed())
-		Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal("docker.io/aistorage/authn:v4.8"))
+		Expect(deployment.Spec.Template.Spec.Containers[0].Image).To(Equal(stored.Spec.Deployment.Container.Image))
 		Expect(deployment.Spec.Template.Annotations[authnres.ConfigChecksumAnnotation]).NotTo(Equal(originalChecksum))
 	})
 
@@ -278,6 +337,17 @@ func markDeploymentAvailable(ctx context.Context, r *Reconciler, authn *authv1al
 	deployment.Status.ReadyReplicas = authnres.DeploymentReplicas
 	deployment.Status.AvailableReplicas = authnres.DeploymentReplicas
 	Expect(r.client.Status().Update(ctx, deployment)).To(Succeed())
+}
+
+// tlsVolumeSecretName returns the Secret backing the AuthN certificate volume, or "" when there is none.
+func tlsVolumeSecretName(deployment *appsv1.Deployment) string {
+	for i := range deployment.Spec.Template.Spec.Volumes {
+		volume := &deployment.Spec.Template.Spec.Volumes[i]
+		if volume.Name == "tls-certs" && volume.Secret != nil {
+			return volume.Secret.SecretName
+		}
+	}
+	return ""
 }
 
 func authnNSName(authn *authv1alpha1.AIStoreAuth) types.NamespacedName {

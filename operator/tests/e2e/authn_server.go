@@ -18,7 +18,6 @@ import (
 	. "github.com/onsi/gomega"
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	clientpkg "sigs.k8s.io/controller-runtime/pkg/client"
@@ -30,9 +29,6 @@ const (
 	authnUpdateInterval  = 2 * time.Second
 	authnDestroyTimeout  = 2 * time.Minute
 	authnDestroyInterval = 2 * time.Second
-
-	authnStableDuration = 15 * time.Second
-	authnNodePortBase   = int32(30500)
 
 	authnContainerName = "authn"
 	authnTLSVolumeName = "tls-certs"
@@ -52,11 +48,6 @@ func newAuthNServer(aisCfg *tutils.AISTestCfg, k8sClient *aisclient.K8sClient, a
 		authn:     tutils.NewAIStoreAuth(args),
 		secret:    tutils.NewAuthNAdminSecret(args),
 	}
-}
-
-// authnNodePort returns a NodePort reserved for the current parallel Ginkgo process.
-func authnNodePort() int32 {
-	return authnNodePortBase + int32(GinkgoParallelProcess())
 }
 
 func (as *authnServer) createCR(ctx context.Context) {
@@ -85,47 +76,8 @@ func (as *authnServer) fetchLatest(ctx context.Context) {
 	as.authn = authn
 }
 
-// patchSpec applies a spec mutation and waits for the operator to reconcile it to Ready.
-func (as *authnServer) patchSpec(ctx context.Context, mutate func(spec *authv1alpha1.AIStoreAuthSpec)) {
-	as.fetchLatest(ctx)
-	patch := clientpkg.MergeFrom(as.authn.DeepCopy())
-	mutate(&as.authn.Spec)
-	Expect(as.k8sClient.Patch(ctx, as.authn, patch)).To(Succeed())
-	as.waitForReady(ctx)
-}
-
 func (as *authnServer) getDeployment(ctx context.Context) (*appsv1.Deployment, error) {
 	return as.k8sClient.GetDeployment(ctx, authnres.DeploymentNSName(as.authn))
-}
-
-func (as *authnServer) getConfigMap(ctx context.Context) (*corev1.ConfigMap, error) {
-	return as.k8sClient.GetConfigMap(ctx, authnres.ConfigMapNSName(as.authn))
-}
-
-func (as *authnServer) deploymentGeneration(ctx context.Context) (int64, error) {
-	deployment, err := as.getDeployment(ctx)
-	if err != nil {
-		return 0, err
-	}
-	return deployment.Generation, nil
-}
-
-// renderedConfig returns the AuthN config the operator rendered into the ConfigMap.
-func (as *authnServer) renderedConfig(ctx context.Context) (string, error) {
-	cm, err := as.getConfigMap(ctx)
-	if err != nil {
-		return "", err
-	}
-	return cm.Data[authnres.AuthnJSONKey], nil
-}
-
-// configChecksum returns the pod template annotation that rolls AuthN on config changes.
-func (as *authnServer) configChecksum(ctx context.Context) (string, error) {
-	deployment, err := as.getDeployment(ctx)
-	if err != nil {
-		return "", err
-	}
-	return deployment.Spec.Template.Annotations[authnres.ConfigChecksumAnnotation], nil
 }
 
 // tlsVolumeSecret returns the Secret backing the AuthN certificate volume, or "" when TLS is off.
@@ -146,37 +98,6 @@ func (as *authnServer) tlsVolumeSecret(ctx context.Context) (string, error) {
 	return "", nil
 }
 
-// pvcOwnerReferences returns the owner references of the AuthN data PVC, or nil when it is gone.
-func (as *authnServer) pvcOwnerReferences(ctx context.Context) ([]metav1.OwnerReference, error) {
-	pvc := &corev1.PersistentVolumeClaim{}
-	err := as.k8sClient.Get(ctx, authnres.PVCNSName(as.authn), pvc)
-	if apierrors.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return pvc.OwnerReferences, nil
-}
-
-// podsMatchChecksum reports whether the running AuthN pods carry the given config checksum.
-func (as *authnServer) podsMatchChecksum(ctx context.Context, checksum string) error {
-	pods, err := as.listPods(ctx)
-	if err != nil {
-		return err
-	}
-	if len(pods.Items) != int(authnres.DeploymentReplicas) {
-		return fmt.Errorf("found %d AuthN pods, want %d", len(pods.Items), authnres.DeploymentReplicas)
-	}
-	for i := range pods.Items {
-		pod := &pods.Items[i]
-		if got := pod.Annotations[authnres.ConfigChecksumAnnotation]; got != checksum {
-			return fmt.Errorf("pod %s has config checksum %q, want %q", pod.Name, got, checksum)
-		}
-	}
-	return nil
-}
-
 // listPods returns the AuthN pods, selected the way the managed Deployment selects them.
 func (as *authnServer) listPods(ctx context.Context) (*corev1.PodList, error) {
 	deployment, err := as.getDeployment(ctx)
@@ -192,15 +113,6 @@ func (as *authnServer) listPods(ctx context.Context) (*corev1.PodList, error) {
 		return nil, err
 	}
 	return pods, nil
-}
-
-// waitForResources waits for every resource the operator manages for a plain HTTP deployment.
-func (as *authnServer) waitForResources(ctx context.Context) {
-	timeout, interval := authnUpdateTimeout, authnUpdateInterval
-	tutils.EventuallyCMExists(ctx, as.k8sClient, authnres.ConfigMapNSName(as.authn), BeTrue(), timeout, interval)
-	tutils.EventuallyResourceExists(ctx, as.k8sClient, as.pvcRef(), BeTrue(), timeout, interval)
-	tutils.EventuallyServiceExists(ctx, as.k8sClient, authnres.ServiceNSName(as.authn), BeTrue(), timeout, interval)
-	tutils.EventuallyDeploymentExists(ctx, as.k8sClient, authnres.DeploymentNSName(as.authn), BeTrue(), timeout, interval)
 }
 
 // waitForResourceDeletion waits for the resources garbage collection removes with the CR.
