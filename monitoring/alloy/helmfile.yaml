@@ -8,11 +8,6 @@ environments:
       - valuesPath:  "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git//helm/monitoring/alloy/config/@oci-ord.yaml?ref=main"
         container_runtime: crio
         host_network: true
-  oci-iad:
-    values:
-      - valuesPath: "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git//helm/monitoring/alloy/config/@oci-iad.yaml?ref=main"
-        container_runtime: crio
-        host_network: true
   ais-asr-ngc-iad:
     values:
       - valuesPath: "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git//helm/monitoring/alloy/config/@ais-asr-ngc-iad.yaml?ref=main"

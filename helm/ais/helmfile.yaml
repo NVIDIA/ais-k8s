@@ -117,18 +117,6 @@ environments:
         localStaticProvisioner:
           enabled: false
 
-  oci-iad:
-    values:
-      - valuesPath: "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git@helm/ais/config/ais/oci-iad.yaml?ref=main"
-        https:
-          enabled: false
-        cloudSecrets:
-          enabled: false
-        createTargetPV:
-          enabled: false
-        localStaticProvisioner:
-          enabled: false
-
   oci-iad-test:
     values:
       - valuesPath: "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git@helm/ais/config/ais/oci-iad-test.yaml?ref=main"

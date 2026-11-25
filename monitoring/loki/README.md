@@ -5,10 +5,14 @@
 
 # Usage
 
-## Template a new environment
+Render the production manifests:
 
-`set -a; . ../oci-iad.env ; set +a; helmfile -e prod template`
+```sh
+helmfile -e prod template
+```
 
-## Sync a new environment
+Apply the production manifests to the selected Kubernetes context:
 
-`set -a; . ../oci-iad.env ; set +a; helmfile -e prod sync`
+```sh
+helmfile -e prod sync
+```

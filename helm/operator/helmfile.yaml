@@ -20,10 +20,6 @@ environments:
           enabled: false
 
   # Deployed envs — all env values (valuesPath, createCert, version) in ais-infra
-  oci-iad:
-    values:
-      - "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git@helm/operator/config/env/oci-iad.yaml?ref=main"
-
   oci-ord:
     values:
       - "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git@helm/operator/config/env/oci-ord.yaml?ref=main"

@@ -30,10 +30,17 @@ Pass `--values <file>` to override the defaults for a particular environment.
 
 # Usage
 
-## Template a new environment
+Export `GRAFANA_PASSWORD`, `ALERTMANAGER_SLACK_WEBHOOK`, and
+`ALERTMANAGER_SLACK_CHANNEL` for the deployment before running Helmfile.
 
-`set -a; . ../oci-iad.env ; set +a; helmfile -e prod template`
+Render the production manifests:
 
-## Sync a new environment
+```sh
+helmfile -e prod template
+```
 
-`set -a; . ../oci-iad.env ; set +a; helmfile -e prod sync`
+Apply the production manifests to the selected Kubernetes context:
+
+```sh
+helmfile -e prod sync
+```
