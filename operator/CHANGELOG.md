@@ -8,6 +8,14 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ---
 
+## Unreleased
+
+### Changed
+
+- Delete only `ServiceAccount`, `Role`, and `RoleBinding` objects owned by the `AIStore` during RBAC cleanup.
+
+---
+
 ## v4.5.0
 
 ### Added 

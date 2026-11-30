@@ -45,18 +45,17 @@ func (c *K8sClient) applyAtVersion(ctx context.Context, ac runtime.ApplyConfigur
 }
 
 // deleteOwned deletes the object at key if owner owns it. It leaves a missing or non-owned object unchanged.
-func (c *K8sClient) deleteOwned(ctx context.Context, key types.NamespacedName, existing, owner client.Object) error {
+func (c *K8sClient) deleteOwned(ctx context.Context, key types.NamespacedName, existing, owner client.Object) (bool, error) {
 	rv, err := c.ownedResourceVersion(ctx, key, existing, owner)
 	if errors.Is(err, errNotOwned) {
 		logf.FromContext(ctx).V(1).Info("Leaving non-owned object unchanged", "key", key)
-		return nil
+		return false, nil
 	}
 	if err != nil || rv == "" {
-		return err
+		return false, err
 	}
 	uid := existing.GetUID()
-	_, err = c.DeleteResourceIfExists(ctx, existing, client.Preconditions{UID: &uid, ResourceVersion: &rv})
-	return err
+	return c.DeleteResourceIfExists(ctx, existing, client.Preconditions{UID: &uid, ResourceVersion: &rv})
 }
 
 var errNotOwned = errors.New("exists but is not owned by its declared owner")

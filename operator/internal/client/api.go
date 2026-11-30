@@ -302,12 +302,29 @@ func (c *K8sClient) ApplyAuthProfile(ctx context.Context, profile *authv1alpha1.
 
 // DeleteAuthProfile deletes the named AIStoreAuthProfile if owner owns it.
 func (c *K8sClient) DeleteAuthProfile(ctx context.Context, name string, owner client.Object) error {
-	return c.deleteOwned(ctx, types.NamespacedName{Name: name}, &authv1alpha1.AIStoreAuthProfile{}, owner)
+	_, err := c.deleteOwned(ctx, types.NamespacedName{Name: name}, &authv1alpha1.AIStoreAuthProfile{}, owner)
+	return err
 }
 
 // DeleteOwnedService deletes the named Service if owner owns it.
 func (c *K8sClient) DeleteOwnedService(ctx context.Context, name types.NamespacedName, owner client.Object) error {
-	return c.deleteOwned(ctx, name, &corev1.Service{}, owner)
+	_, err := c.deleteOwned(ctx, name, &corev1.Service{}, owner)
+	return err
+}
+
+// DeleteOwnedRoleBinding deletes rb if owner controls it.
+func (c *K8sClient) DeleteOwnedRoleBinding(ctx context.Context, rb *rbacv1.RoleBinding, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, client.ObjectKeyFromObject(rb), rb, owner)
+}
+
+// DeleteOwnedRole deletes role if owner controls it.
+func (c *K8sClient) DeleteOwnedRole(ctx context.Context, role *rbacv1.Role, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, client.ObjectKeyFromObject(role), role, owner)
+}
+
+// DeleteOwnedServiceAccount deletes sa if owner controls it.
+func (c *K8sClient) DeleteOwnedServiceAccount(ctx context.Context, sa *corev1.ServiceAccount, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, client.ObjectKeyFromObject(sa), sa, owner)
 }
 
 func (c *K8sClient) Update(ctx context.Context, obj client.Object, opts ...client.UpdateOption) error {

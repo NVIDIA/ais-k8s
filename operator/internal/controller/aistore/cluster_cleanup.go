@@ -135,9 +135,9 @@ func (r *Reconciler) deleteAllPVCs(ctx context.Context, ais *aisv1.AIStore) (boo
 
 func (r *Reconciler) cleanupRBAC(ctx context.Context, ais *aisv1.AIStore) (anyUpdated bool, err error) {
 	return cmn.AnyFunc(
-		func() (bool, error) { return r.k8sClient.DeleteResourceIfExists(ctx, cmn.RoleBinding(ais)) },
-		func() (bool, error) { return r.k8sClient.DeleteResourceIfExists(ctx, cmn.Role(ais)) },
-		func() (bool, error) { return r.k8sClient.DeleteResourceIfExists(ctx, cmn.ServiceAccount(ais)) },
+		func() (bool, error) { return r.k8sClient.DeleteOwnedRoleBinding(ctx, cmn.RoleBinding(ais), ais) },
+		func() (bool, error) { return r.k8sClient.DeleteOwnedRole(ctx, cmn.Role(ais), ais) },
+		func() (bool, error) { return r.k8sClient.DeleteOwnedServiceAccount(ctx, cmn.ServiceAccount(ais), ais) },
 	)
 }
 

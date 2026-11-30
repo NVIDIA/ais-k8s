@@ -11,6 +11,13 @@ The project extends the native Kubernetes API to deploy, scale, upgrade, decommi
 
 See our guide for deploying [AIStore on Kubernetes](../docs/README.md).
 
+## Resource Ownership
+
+The operator records which custom resource manages the Kubernetes objects it creates.
+Namespaced resources use controller owner references; cluster-scoped `AIStoreAuthProfile` resources use ownership labels.
+When deleting an `AIStore`, RBAC cleanup removes only its `ServiceAccount`, `Role`, and `RoleBinding` objects.
+Same-named RBAC objects controlled by another resource or without a controller owner reference remain unchanged.
+
 ## Deploying AIS
 ### Prerequisites
 
