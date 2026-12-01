@@ -649,6 +649,32 @@ func TestValidatePodDerivedNodeIDsUpdate(t *testing.T) {
 	g.Expect(validatePodDerivedNodeIDsUpdate(newAISWithNodeIDs(ready, "true"), newAISWithNodeIDs(ready, "true"))).To(Succeed())
 	g.Expect(validatePodDerivedNodeIDsUpdate(newAISWithNodeIDs(ready, ""), newAISWithNodeIDs(ready, "true"))).ToNot(Succeed())
 	g.Expect(validatePodDerivedNodeIDsUpdate(newAISWithNodeIDs(ready, "true"), newAISWithNodeIDs(ready, ""))).ToNot(Succeed())
+
+	withHostPath := func(ais *aisv1.AIStore) *aisv1.AIStore {
+		ais.Spec.TargetSpec.Mounts = []aisv1.Mount{{UseHostPath: aisapc.Ptr(true)}}
+		return ais
+	}
+	// Removal is allowed with hostPath data mounts, but adding the annotation is not.
+	g.Expect(validatePodDerivedNodeIDsUpdate(withHostPath(newAISWithNodeIDs(ready, "true")), withHostPath(newAISWithNodeIDs(ready, "")))).To(Succeed())
+	g.Expect(validatePodDerivedNodeIDsUpdate(withHostPath(newAISWithNodeIDs(ready, "")), withHostPath(newAISWithNodeIDs(ready, "true")))).ToNot(Succeed())
+}
+
+func TestHostPathStateWarnings(t *testing.T) {
+	state := func(s *aisv1.StateStorage, hostPathMount bool) *aisv1.AIStore {
+		ais := &aisv1.AIStore{Spec: aisv1.AIStoreSpec{StateStorage: s}}
+		if hostPathMount {
+			ais.Spec.TargetSpec.Mounts = []aisv1.Mount{{UseHostPath: aisapc.Ptr(true)}}
+		}
+		return ais
+	}
+	hostPath := &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}}
+	emptyDir := &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}
+
+	g := NewWithT(t)
+	g.Expect(hostPathStateWarnings(state(hostPath, false))).To(ConsistOf(
+		And(ContainSubstring("pod-derived node IDs"), ContainSubstring("stateStorage.emptyDir"), ContainSubstring(stateStorageDocURL))))
+	g.Expect(hostPathStateWarnings(state(emptyDir, false))).To(BeEmpty())
+	g.Expect(hostPathStateWarnings(state(hostPath, true))).To(BeEmpty())
 }
 
 func TestValidateTargetUpdateToScaleDownMode(t *testing.T) {

@@ -293,8 +293,21 @@ Older versions ignore the variable.
 See [Node ID sources](https://github.com/NVIDIA/aistore/blob/main/docs/lifecycle_node.md#node-id-sources) and [Pod Derived IDs](https://github.com/NVIDIA/aistore/blob/main/docs/lifecycle_node.md#pod-derived-ids) for more information.
 
 The operator records the choice in the `aistore.nvidia.com/pod-derived-node-ids: "true"` annotation when it first reconciles an AIStore.
-The webhook rejects any other value and any later change to the annotation.
+The webhook rejects any other value and any later change to the annotation, except its removal from an AIStore with a hostPath target mount.
 An AIStore that exists before this annotation was introduced does not receive the new annotation or environment variable.
+A new AIStore that uses a hostPath target mount (`useHostPath`) does not receive them either.
+See [Host Path Data Mounts](#host-path-data-mounts).
+
+#### Host Path Data Mounts
+
+Pod-derived IDs are not compatible with `useHostPath` data mounts.
+These mounts allow the target node ID to persist on a K8s node while also allowing pods to reschedule to other nodes.
+With pod-derived IDs, this may result in ID collisions when target pods reschedule.
+
+We recommend [local PVs](https://github.com/NVIDIA/ais-k8s/tree/main/helm/ais/charts/create-target-pv) over direct host mounts.
+
+The operator removes the annotation and the environment variable from an existing AIStore that uses a hostPath target mount.
+See [Compatibility](../docs/COMPATIBILITY.md#pod-derived-node-ids-and-host-path-data-mounts) for clusters that already run an AIStore build that supports pod-derived IDs.
 
 #### Updating From v5.2
 

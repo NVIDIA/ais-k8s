@@ -10,10 +10,16 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ## Unreleased
 
+>**IMPORTANT**: Clusters using data volumes with `useHostPath` that already run a post-v5.2 AIStore build with pod-derived IDs must redeploy.
+> See [Compatibility](../docs/COMPATIBILITY.md#pod-derived-node-ids-and-host-path-data-mounts).
+
 ### Changed
 
 - Delete only `ServiceAccount`, `Role`, and `RoleBinding` objects owned by the `AIStore` during RBAC cleanup.
 - Apply the target `PodDisruptionBudget` only if the `AIStore` owns it, instead of taking over an existing one with the same name.
+- For clusters using data volumes with `useHostPath`, skip applying and remove the env var `AIS_DAEMON_ID_SOURCE=k8s-pod` and the annotation `aistore.nvidia.com/pod-derived-node-ids: "true"`
+    - Existing pods roll once to drop the env var.
+    - See [Host Path Data Mounts](README.md#host-path-data-mounts) for details.
 
 ---
 

@@ -36,6 +36,8 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
+const stateStorageDocURL = "https://github.com/NVIDIA/ais-k8s/blob/main/docs/state_storage.md#hostpath-and-pod-derived-node-ids"
+
 // webhooklog is for logging in this package.
 var webhooklog = logf.Log.WithName("aistore-resource")
 
@@ -58,7 +60,11 @@ func (aisw *AIStoreWebhook) ValidateCreate(ctx context.Context, ais *aisv1.AISto
 	if err := validatePodDerivedNodeIDsValue(ais); err != nil {
 		return nil, err
 	}
-	return aisw.validateSpec(ctx, nil, ais)
+	warnings, err := aisw.validateSpec(ctx, nil, ais)
+	if err != nil {
+		return warnings, err
+	}
+	return append(warnings, hostPathStateWarnings(ais)...), nil
 }
 
 // ValidateUpdate implements admission.Validator.
@@ -612,10 +618,25 @@ func validatePodDerivedNodeIDsValue(ais *aisv1.AIStore) error {
 	return fmt.Errorf("annotation %q must be \"true\" when set, got %q", cmn.PodDerivedNodeIDsAnnotation, value)
 }
 
+// hostPathStateWarnings warns when a new cluster gets pod-derived node IDs while keeping proxy state on the host.
+func hostPathStateWarnings(ais *aisv1.AIStore) admission.Warnings {
+	if !ais.Spec.UsesStateHostPath() || ais.HasTargetHostPathMount() {
+		return nil
+	}
+	return admission.Warnings{
+		"pod-derived node IDs are enabled, so a proxy rescheduled onto leftover hostPath state can fail to start. " +
+			"Prefer stateStorage.emptyDir. See " + stateStorageDocURL,
+	}
+}
+
 // validatePodDerivedNodeIDsUpdate rejects a change of the node ID source after the operator first reconciles the AIStore.
 func validatePodDerivedNodeIDsUpdate(prev, ais *aisv1.AIStore) error {
 	// The operator records the annotation while the state is still empty.
 	if prev.HasState("") || cmn.PodDerivedNodeIDs(prev) == cmn.PodDerivedNodeIDs(ais) {
+		return nil
+	}
+	// Pod-derived IDs are unsupported with hostPath data mounts, so removing the annotation is allowed there.
+	if cmn.PodDerivedNodeIDs(prev) && ais.HasTargetHostPathMount() {
 		return nil
 	}
 	return fmt.Errorf("cannot change annotation %q for an existing cluster", cmn.PodDerivedNodeIDsAnnotation)

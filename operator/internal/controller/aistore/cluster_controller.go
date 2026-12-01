@@ -117,6 +117,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 	}
 	logger.Info("Reconciling AIStore", "state", ais.Status.State)
 
+	if err := r.clearNodeAnnotation(ctx, ais); err != nil {
+		logger.Error(err, "Failed to remove annotation for pod-derived node IDs")
+		return reconcile.Result{}, err
+	}
+
 	if ais.HasState("") {
 		if err := r.initializeCR(ctx, ais); err != nil {
 			return reconcile.Result{}, err
@@ -269,9 +274,23 @@ func (r *Reconciler) initializeCR(ctx context.Context, ais *aisv1.AIStore) (err 
 	return
 }
 
+// clearNodeAnnotation removes the pod-derived node IDs annotation from an AIStore with hostPath target mounts.
+func (r *Reconciler) clearNodeAnnotation(ctx context.Context, ais *aisv1.AIStore) error {
+	if _, ok := ais.Annotations[cmn.PodDerivedNodeIDsAnnotation]; !ok || !ais.HasTargetHostPathMount() {
+		return nil
+	}
+	original := ais.DeepCopy()
+	delete(ais.Annotations, cmn.PodDerivedNodeIDsAnnotation)
+	return r.k8sClient.Patch(ctx, ais, k8sclient.MergeFrom(original))
+}
+
 func (r *Reconciler) setNodeAnnotation(ctx context.Context, ais *aisv1.AIStore) error {
 	// Node IDs must never change on a running cluster, so only a new AIStore opts in.
 	if _, ok := ais.Annotations[cmn.PodDerivedNodeIDsAnnotation]; ok {
+		return nil
+	}
+	// A pod rescheduled onto a node that holds another ordinal's host data would collide with that ordinal's ID.
+	if ais.HasTargetHostPathMount() {
 		return nil
 	}
 	original := ais.DeepCopy()

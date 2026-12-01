@@ -1299,6 +1299,49 @@ var _ = Describe("AIStoreController", func() {
 			return ais
 		}
 
+		DescribeTable("keeps the pod-derived node ID annotation only without a hostPath target mount",
+			func(ctx SpecContext, mutate func(*aisv1.AIStore), wantAnnotation bool) {
+				updateAndReconcile(ctx, mutate)
+
+				ais := &aisv1.AIStore{}
+				Expect(c.Get(ctx, key, ais)).To(Succeed())
+				if wantAnnotation {
+					Expect(ais.Annotations).To(HaveKeyWithValue(cmn.PodDerivedNodeIDsAnnotation, "true"))
+				} else {
+					Expect(ais.Annotations).ToNot(HaveKey(cmn.PodDerivedNodeIDsAnnotation))
+				}
+			},
+			Entry("hostPath target mount", func(a *aisv1.AIStore) {
+				a.Spec.TargetSpec.Mounts[0].UseHostPath = apc.Ptr(true)
+			}, false),
+			Entry("hostPath state without hostPath target mount", func(*aisv1.AIStore) {}, true),
+			Entry("existing annotation with hostPath target mount", func(a *aisv1.AIStore) {
+				a.Annotations = map[string]string{cmn.PodDerivedNodeIDsAnnotation: "true"}
+				a.Spec.TargetSpec.Mounts[0].UseHostPath = apc.Ptr(true)
+			}, false),
+			Entry("existing annotation without hostPath target mount", func(a *aisv1.AIStore) {
+				a.Annotations = map[string]string{cmn.PodDerivedNodeIDsAnnotation: "true"}
+			}, true),
+		)
+
+		It("removes the pod-derived node ID annotation from a running cluster with a hostPath target mount", func(ctx SpecContext) {
+			ais := &aisv1.AIStore{}
+			Expect(c.Get(ctx, key, ais)).To(Succeed())
+			ais.Annotations = map[string]string{cmn.PodDerivedNodeIDsAnnotation: "true"}
+			ais.Spec.TargetSpec.Mounts[0].UseHostPath = apc.Ptr(true)
+			// Shutdown makes the reconcile return before it reaches the AIS client.
+			ais.Spec.ShutdownCluster = apc.Ptr(true)
+			Expect(c.Update(ctx, ais)).To(Succeed())
+			ais.Status.State = aisv1.ClusterShutdown
+			Expect(c.Status().Update(ctx, ais)).To(Succeed())
+
+			_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+			Expect(err).ToNot(HaveOccurred())
+
+			Expect(c.Get(ctx, key, ais)).To(Succeed())
+			Expect(ais.Annotations).ToNot(HaveKey(cmn.PodDerivedNodeIDsAnnotation))
+		})
+
 		It("rewrites the Certificate SANs as the public network DNS mode changes", func(ctx SpecContext) {
 			for _, step := range []struct {
 				mode                 aisv1.PubNetDNSMode

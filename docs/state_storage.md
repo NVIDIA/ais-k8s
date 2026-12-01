@@ -45,6 +45,17 @@ See [Target Smap recovery](https://github.com/NVIDIA/aistore/blob/main/docs/ha.m
 
 Note that in the scenario of all pods restarting, config set only through API rather than custom resource spec will still be lost.
 
+## hostPath and pod-derived node IDs
+
+A new AIStore on a supporting AIS version derives its node IDs from pod names.
+The operator sets this when it first initializes the cluster, and it cannot be changed afterward.
+
+With `stateStorage.hostPath`, a proxy that reschedules onto a node that holds another proxy's state can fail to start.
+The proxy loads the leftover cluster map and finds that its own ID is missing from it.
+Remove the state directory on that node to recover.
+
+Use `stateStorage.emptyDir` or `stateStorage.pvc` to avoid this.
+
 ## Node Affinity
 
 A local storage class, set through `stateStorage.pvc.storageClass`, ties its pod to a node.
