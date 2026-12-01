@@ -6,9 +6,10 @@ package target
 
 import (
 	aisv1 "github.com/ais-operator/api/aistore/v1beta1"
-	policyv1 "k8s.io/api/policy/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"github.com/ais-operator/internal/resources/ownerref"
 	"k8s.io/apimachinery/pkg/types"
+	metav1ac "k8s.io/client-go/applyconfigurations/meta/v1"
+	policyv1ac "k8s.io/client-go/applyconfigurations/policy/v1"
 )
 
 func pdbName(ais *aisv1.AIStore) string {
@@ -22,19 +23,13 @@ func PDBNSName(ais *aisv1.AIStore) types.NamespacedName {
 	}
 }
 
-func NewTargetPDB(ais *aisv1.AIStore) *policyv1.PodDisruptionBudget {
+func NewTargetPDB(ais *aisv1.AIStore) *policyv1ac.PodDisruptionBudgetApplyConfiguration {
 	maxUnavailable := ais.GetTargetPDBMaxUnavailable()
-	return &policyv1.PodDisruptionBudget{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      pdbName(ais),
-			Namespace: ais.Namespace,
-			Labels:    BasicLabels(ais),
-		},
-		Spec: policyv1.PodDisruptionBudgetSpec{
-			MaxUnavailable: &maxUnavailable,
-			Selector: &metav1.LabelSelector{
-				MatchLabels: SelectorLabels(ais),
-			},
-		},
-	}
+	return policyv1ac.PodDisruptionBudget(pdbName(ais), ais.Namespace).
+		WithOwnerReferences(ownerref.NewControllerRef(ais)).
+		WithLabels(BasicLabels(ais)).
+		WithSpec(policyv1ac.PodDisruptionBudgetSpec().
+			WithMaxUnavailable(maxUnavailable).
+			WithSelector(metav1ac.LabelSelector().WithMatchLabels(SelectorLabels(ais))),
+		)
 }

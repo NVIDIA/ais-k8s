@@ -35,6 +35,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/sets"
 	appsv1ac "k8s.io/client-go/applyconfigurations/apps/v1"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
+	policyv1ac "k8s.io/client-go/applyconfigurations/policy/v1"
 	rbacv1ac "k8s.io/client-go/applyconfigurations/rbac/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
@@ -271,6 +272,10 @@ func (c *K8sClient) ApplyRoleBinding(ctx context.Context, rb *rbacv1ac.RoleBindi
 
 func (c *K8sClient) ApplyDeployment(ctx context.Context, deployment *appsv1ac.DeploymentApplyConfiguration) error {
 	return c.applyOwned(ctx, &appsv1.Deployment{}, deployment, deployment.ObjectMetaApplyConfiguration)
+}
+
+func (c *K8sClient) ApplyPDB(ctx context.Context, pdb *policyv1ac.PodDisruptionBudgetApplyConfiguration) error {
+	return c.applyOwned(ctx, &policyv1.PodDisruptionBudget{}, pdb, pdb.ObjectMetaApplyConfiguration)
 }
 
 func (c *K8sClient) ApplyCertificate(ctx context.Context, cert *cmapiv1ac.CertificateApplyConfiguration) error {

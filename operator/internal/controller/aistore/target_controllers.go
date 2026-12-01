@@ -81,16 +81,7 @@ func (r *Reconciler) initTargets(ctx context.Context, ais *aisv1.AIStore) (resul
 func (r *Reconciler) reconcileTargetPDB(ctx context.Context, ais *aisv1.AIStore) error {
 	logger := logf.FromContext(ctx)
 	if ais.TargetPDBEnabled() {
-		pdb := target.NewTargetPDB(ais)
-		changed, err := r.k8sClient.CreateOrUpdateResource(ctx, ais, pdb)
-		if err != nil {
-			return err
-		}
-		if changed {
-			maxUnavailable := ais.GetTargetPDBMaxUnavailable()
-			logger.Info("Reconciled target PDB", "name", pdb.Name, "maxUnavailable", maxUnavailable.String())
-		}
-		return nil
+		return r.k8sClient.ApplyPDB(ctx, target.NewTargetPDB(ais))
 	}
 	// PDB not enabled, delete if exists
 	pdbName := target.PDBNSName(ais)

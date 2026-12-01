@@ -13,6 +13,7 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 ### Changed
 
 - Delete only `ServiceAccount`, `Role`, and `RoleBinding` objects owned by the `AIStore` during RBAC cleanup.
+- Apply the target `PodDisruptionBudget` only if the `AIStore` owns it, instead of taking over an existing one with the same name.
 
 ---
 
