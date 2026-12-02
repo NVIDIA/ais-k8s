@@ -14,7 +14,7 @@ This Helmfile manages two releases in the `argo` namespace:
 Settings for a benchmark live in three places:
 
 - [Helm values](charts/workflow-templates/values.yaml) describe the environment, such as the AIS endpoint, TLS, and AuthN. Set them once at install.
-- The `config` parameter holds the aisloader config. Set each time the workflow is submitted.
+- The `config` parameter holds the aisloader config for each submission.
 - The other workflow parameters decide which steps run. Set them for each submit.
 
 ## Usage
@@ -71,7 +71,7 @@ $ argo -n argo submit --from workflowtemplate/aisloader-bench \
 ## Steps
 
 On each submission, `aisloader-bench` runs `aisloader -dry-run` to validate the parameters in `config`.
-Each optional step runs only when its parameter is set.
+The `require-bucket` step requires `config` to specify a named bucket.
 
 ### List
 

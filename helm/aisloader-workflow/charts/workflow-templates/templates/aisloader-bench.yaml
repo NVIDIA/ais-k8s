@@ -33,6 +33,9 @@ spec:
       steps:
         - - name: validate
             template: validate
+        - - name: require-bucket
+            template: require-bucket
+            when: "{{ "{{=let bck = jsonpath(steps.validate.outputs.result, '$.bucket'); bck == '' || bck endsWith '<random>'}}" }}"
         - - name: list
             template: list
             when: "{{ "{{=workflow.parameters.listOut != ''}}" }}"
@@ -50,6 +53,12 @@ spec:
           # Satisfies aisloader's `split-reads` check when config omits `loaderid`.
           # Each instance will receive its own ID at runtime.
           - "-loaderid=0"
+
+    - name: require-bucket
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [sh, -c]
+        args: ["echo 'set bucket in config to a named bucket' > /dev/termination-log; exit 1"]
 
     - name: list
       inputs:
