@@ -40,6 +40,5 @@ auth:
   profileRef:
     name: keycloak-ais-admin
 stateStorage:
-  pvc:
-    storageClass: "openebs-hostpath"
+  emptyDir: {}
 cleanupMetadata: true

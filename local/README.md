@@ -63,10 +63,10 @@ When `--aws` is supplied the script creates a Kubernetes secret named `aws-creds
 `test-cluster.sh` is the main entry point. It orchestrates the full lifecycle in order:
 
 1. **Create a KinD cluster** — 1 control-plane node + 3 worker nodes (see `kind/config.yaml`). Workers mount `/run/udev` to support OpenEBS local volumes. Skipped if the `local-test` cluster already exists.
-2. **Install prerequisites** (`prereq-helmfile.yaml`) — OpenEBS for local storage, cert-manager with its CSI driver, and trust-manager for CA distribution.
+2. **Install prerequisites** (`prereq-helmfile.yaml`) — cert-manager with its CSI driver, and trust-manager for CA distribution.
 3. **Configure the cluster** — deploys the cluster issuer, creates the `ais` and `ais-operator-system` namespaces, labels nodes for AIS scheduling, and applies the trust-manager bundle that distributes the CA certificate to labeled namespaces.
 4. **Deploy the AIS operator** — either built from source (`--build`), pulled from a registry (`--image`), or installed via current release helm chart and default image.
-5. **Deploy AuthN** (optional, `--auth`) — creates the AuthN credential Secrets with a generated admin password. The script then applies an `AIStoreAuth` resource, and the operator deploys AuthN.
+5. **Deploy AuthN** (optional, `--auth`) — installs OpenEBS for the AuthN volume (`authn-prereq-helmfile.yaml`), then creates the AuthN credential Secrets with a generated admin password. The script then applies an `AIStoreAuth` resource, and the operator deploys AuthN.
 6. **Deploy AIStore** — applies the AIS helmfile and waits for the `aistore/ais` resource to reach `Ready` state.
 
 On subsequent runs the script detects the existing cluster and skips creation. Use `--reset` to re-run the prerequisite and namespace setup without destroying the cluster.
@@ -80,7 +80,8 @@ On subsequent runs the script detects the existing cluster and skips creation. U
 | `start-kind.sh`               | Creates the KinD cluster and verifies the kubectl context                       |
 | `delete-cluster.sh`           | Tears down the `local-test` KinD cluster                                        |
 | `kind/config.yaml`            | KinD cluster configuration (node topology + mounts)                             |
-| `prereq-helmfile.yaml`        | Helmfile for OpenEBS, cert-manager, CSI driver, and trust-manager               |
+| `prereq-helmfile.yaml`        | Helmfile for cert-manager, CSI driver, and trust-manager                        |
+| `authn-prereq-helmfile.yaml`  | Helmfile for OpenEBS, used only when deploying AuthN                            |
 | `manifests/trust-bundle.yaml` | trust-manager `Bundle` CR that distributes the CA cert to AIS namespaces        |
 
 ## Cleanup

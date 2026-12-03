@@ -51,6 +51,5 @@ configToUpdate:
 
 
 stateStorage:
-  pvc:
-    storageClass: "openebs-hostpath"
+  emptyDir: {}
 cleanupMetadata: true

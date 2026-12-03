@@ -1,28 +1,8 @@
 repositories:
-  - name: openebs
-    url: https://openebs.github.io/charts
   - name: jetstack
     url: https://charts.jetstack.io
 
 releases:
-  - name: openebs
-    namespace: openebs
-    createNamespace: true
-    chart: openebs/openebs
-    set:
-      - name: engines.local.lvm.enabled
-        value: false
-      - name: engines.local.zfs.enabled
-        value: false
-      - name: engines.replicated.mayastor.enabled
-        value: false
-      - name: alloy.enabled
-        value: false
-      - name: loki.enabled
-        value: false
-      - name: minio.enabled
-        value: false
-
   - name: cert-manager
     chart: jetstack/cert-manager
     namespace: cert-manager

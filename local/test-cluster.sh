@@ -161,6 +161,8 @@ generate_password() {
 deploy_authn() {
     local admin_password
     admin_password="$(generate_password)"
+    echo "Installing AuthN prerequisites (storage class)..."
+    helmfile -f "${SCRIPT_DIR}/authn-prereq-helmfile.yaml" sync
     echo "Deploying AuthN credentials..."
     (cd "${HELM_ROOT}/authn/charts/aisauth-secrets" && \
         AUTHN_ADMIN_PASSWORD="$admin_password" helmfile sync)
