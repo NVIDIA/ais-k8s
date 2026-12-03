@@ -38,7 +38,7 @@ value. Renders nothing when no entry is left.
 Return the effective state storage class used for validation.
 */}}
 {{- define "ais-cluster.stateStorageClass" -}}
-{{- $storageClass := .Values.stateStorageClass -}}
+{{- $storageClass := .Values.stateStorageClass | default "" -}}
 {{- $stateStorage := .Values.stateStorage | default dict -}}
 {{- if hasKey $stateStorage "pvc" -}}
   {{- $storageClass = dig "pvc" "storageClass" "" $stateStorage -}}
