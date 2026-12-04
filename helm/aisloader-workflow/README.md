@@ -49,7 +49,7 @@ Leave `tls.caConfigMap` empty when the cluster uses a publicly trusted certifica
 
 When `authn.enabled` is `true` (default), each workflow pod logs in to [AuthN](../../docs/authn.md) before it runs.
 The pods log in as the user in the Secret named by `authn.secretName`.
-That user needs access to every bucket the workflow uses, such as the benchmark bucket and the bucket the list is written to.
+That user needs access to every bucket the workflow uses, such as the benchmark bucket, the bucket the list is written to, and the stats bucket.
 
 ### Submit
 
@@ -58,16 +58,38 @@ Run `aisloader-bench` and write the names of the objects in `ais://get-test` to 
 ```bash
 $ printf 'bucket: ais://get-test\ncleanup: false' > conf.yaml
 $ argo -n argo submit --from workflowtemplate/aisloader-bench \
-    -p config="$(cat conf.yaml)" -p listOut=ais://lists/run-1.txt --wait
+    -p config="$(cat conf.yaml)" -p listOut=ais://lists/run-1.txt -p statsPrefix=ais://stats/run-1 --wait
+```
+
+For example, to split one read epoch across three loaders, save this config.
+
+```bash
+$ cat > conf.yaml <<'EOF'
+bucket: ais://get-test
+loadernum: 3
+filelist-obj: ais://lists/run-1.txt
+split-reads: true
+epochs: 1
+duration: 0
+cleanup: false
+EOF
+```
+
+This command runs the benchmark and saves each loader's stats in the existing `ais://stats` bucket.
+
+```bash
+$ argo -n argo submit --from workflowtemplate/aisloader-bench \
+    -p config="$(cat conf.yaml)" -p statsPrefix=ais://stats/run-1 --wait
 ```
 
 ## Parameters
 
-| Parameter | Default  | Description                                                                   |
-|-----------|----------|-------------------------------------------------------------------------------|
-| `config`  | required | aisloader config file contents, passed to aisloader with `-config`.           |
-| `listOut` | `""`     | Object URI to write the object list to. Runs the [list step](#list) when set. |
-| `evict`   | `false`  | Set to `true` to [evict cached objects](#evict) before the benchmark.         |
+| Parameter     | Default  | Description                                                                   |
+|---------------|----------|-------------------------------------------------------------------------------|
+| `config`      | required | aisloader config file contents, passed to aisloader with `-config`.           |
+| `listOut`     | `""`     | Object URI to write the object list to. Runs the [list step](#list) when set. |
+| `evict`       | `false`  | Set to `true` to [evict cached objects](#evict) before the benchmark.         |
+| `statsPrefix` | required | Destination for aisloader to write JSON [stats](#run).                        |
 
 ## Steps
 
@@ -77,12 +99,14 @@ The `require-bucket` step requires `config` to specify a named bucket.
 ### List
 
 The list step runs aisloader with `-list-out` and writes the object names to `listOut`.
+In the [run step](#run), each loader reads the list from `listOut`.
 The `listOut` bucket must already exist, and the list step overwrites an existing `listOut` object.
 
 The listing options in `config` decide which objects are in the list.
 See [Writing an object-name list](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md#writing-an-object-name-list) for which options apply.
 When `listOut` is set, `config` cannot set `filelist` or `filelist-obj`.
-To reuse an existing list without listing again, leave `listOut` unset and set `filelist-obj` to the list in `config`.
+To reuse a saved list, omit `listOut` and set `filelist-obj` in `config`. 
+This requires [eviction](#evict) to be disabled.
 For PUT-only workloads (`pctput: 100`), leave `listOut` unset to avoid listing objects the loaders never read.
 
 ### Evict
@@ -94,3 +118,20 @@ The workflow passes the resolved prefix to [`ais evict --prefix`](https://github
 An empty `subdir` evicts the whole bucket and preserves its properties.
 The workflow rejects `evict=true` when `config` sets `filelist-obj`.
 Eviction fails for a local AIS bucket.
+
+With `arch.list` enabled, resubmitting with the same `listOut` can overwrite the original list with a partial or empty list if shards remain evicted.
+To rebuild the list, prefetch the intended shards with `ais prefetch` and `--wait`, then resubmit with the same `listOut`.
+For example, `ais prefetch s3://training-data --prefix shards/ --wait` caches all shards under `shards/` before resubmission.
+
+### Run
+
+Argo starts one pod per loader in the validated config and assigns IDs starting at zero.
+Set `loadernum: 1` in the config to run a single loader; a zero or omitted `loadernum` skips the run step.
+Set `statsPrefix` to a prefix in an existing local AIS bucket without a trailing slash.
+For example, with `statsPrefix=ais://stats/run-1`, each loader writes JSON stats to `ais://stats/run-1/stats-<loaderid>.json`.
+By default, `benchmark.affinity` schedules at most one loader per node.
+Set `loadernum` to no more than the number of schedulable nodes so all loaders run concurrently; extra loaders will skew the results.
+
+Argo sets `-stats-output-obj` for each loader, overriding `stats-output-obj` in the aisloader config.
+To partition GETs, set `split-reads: true` in the config.
+If one of the loaders fails, the workflow fails.

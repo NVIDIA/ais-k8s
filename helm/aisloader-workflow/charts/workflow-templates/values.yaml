@@ -20,3 +20,13 @@ authn:
   enabled: true
   serviceURL: https://aisauth.ais.svc.cluster.local:52001
   secretName: aisloader-authn-creds
+
+benchmark:
+  affinity:
+    podAntiAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        - topologyKey: kubernetes.io/hostname
+          labelSelector:
+            matchLabels:
+              workflows.argoproj.io/workflow: "{{workflow.name}}"
+              app.kubernetes.io/component: aisloader

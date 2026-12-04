@@ -25,6 +25,8 @@ spec:
       - name: evict
         value: "false"
         enum: ["false", "true"]
+      # Object URI prefix to write the stats to, e.g. ais://stats/run-1.
+      - name: statsPrefix
   {{- with include "aisloader-workflow-templates.volumes" . }}
   volumes:
     {{- . | trim | nindent 4 }}
@@ -54,6 +56,17 @@ spec:
                   value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.bucket')}}" }}"
                 - name: prefix
                   value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.subdir')}}" }}"
+        - - name: run
+            template: run-aisloader
+            withSequence:
+              start: 0
+              count: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.loadernum')}}" }}"
+            arguments:
+              parameters:
+                - name: id
+                  value: "{{ "{{item}}" }}"
+                - name: fileListObj
+                  value: "{{ "{{=sprig.default(fromJSON(steps.validate.outputs.result)['filelist-obj'], workflow.parameters.listOut)}}" }}"
 
     - name: validate
       inputs:
@@ -68,18 +81,20 @@ spec:
           # Satisfies aisloader's `split-reads` check when config omits `loaderid`.
           # Each instance will receive its own ID at runtime.
           - "-loaderid=0"
-
-    - name: require-bucket
-      container:
-        image: {{ index .Values.images "ais-util" }}
-        command: [sh, -c]
-        args: ["echo 'set bucket in config to a named bucket' > /dev/termination-log; exit 1"]
+          # Verify that the statsPrefix is valid.
+          - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/stats-0.json"
 
     - name: validate-evict
       container:
         image: {{ index .Values.images "ais-util" }}
         command: [sh, -c]
         args: ["echo 'unset filelist-obj in config to use evict=true' > /dev/termination-log; exit 1"]
+
+    - name: require-bucket
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [sh, -c]
+        args: ["echo 'set bucket in config to a named bucket' > /dev/termination-log; exit 1"]
 
     - name: list
       inputs:
@@ -105,3 +120,27 @@ spec:
           - "--prefix={{ "{{inputs.parameters.prefix}}" }}"
           - "--keep-md"
           - "--wait"
+
+    - name: run-aisloader
+      metadata:
+        labels:
+          app.kubernetes.io/component: aisloader
+      inputs:
+        parameters:
+          - name: id
+          - name: fileListObj
+        artifacts:
+          {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
+      {{- with .Values.benchmark.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [aisloader]
+        args:
+          - "-config=/etc/aisloader/config.yaml"
+          - "-loaderid={{ "{{inputs.parameters.id}}" }}"
+          - "-filelist-obj={{ "{{inputs.parameters.fileListObj}}" }}"
+          - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/stats-{{ "{{inputs.parameters.id}}" }}.json"
+          - "-json"
