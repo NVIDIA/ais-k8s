@@ -22,6 +22,9 @@ spec:
       # object. To reuse a list, leave this unset and set `filelist-obj` in config.
       - name: listOut
         value: ""
+      - name: evict
+        value: "false"
+        enum: ["false", "true"]
   {{- with include "aisloader-workflow-templates.volumes" . }}
   volumes:
     {{- . | trim | nindent 4 }}
@@ -33,12 +36,24 @@ spec:
       steps:
         - - name: validate
             template: validate
+        - - name: validate-evict
+            template: validate-evict
+            when: "{{ "{{=workflow.parameters.evict == 'true' && fromJSON(steps.validate.outputs.result)['filelist-obj'] != ''}}" }}"
         - - name: require-bucket
             template: require-bucket
             when: "{{ "{{=let bck = jsonpath(steps.validate.outputs.result, '$.bucket'); bck == '' || bck endsWith '<random>'}}" }}"
         - - name: list
             template: list
             when: "{{ "{{=workflow.parameters.listOut != ''}}" }}"
+        - - name: evict
+            template: evict
+            when: "{{ "{{=workflow.parameters.evict == 'true'}}" }}"
+            arguments:
+              parameters:
+                - name: bucket
+                  value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.bucket')}}" }}"
+                - name: prefix
+                  value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.subdir')}}" }}"
 
     - name: validate
       inputs:
@@ -60,6 +75,12 @@ spec:
         command: [sh, -c]
         args: ["echo 'set bucket in config to a named bucket' > /dev/termination-log; exit 1"]
 
+    - name: validate-evict
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [sh, -c]
+        args: ["echo 'unset filelist-obj in config to use evict=true' > /dev/termination-log; exit 1"]
+
     - name: list
       inputs:
         artifacts:
@@ -70,3 +91,17 @@ spec:
         args:
           - "-config=/etc/aisloader/config.yaml"
           - "-list-out={{ "{{workflow.parameters.listOut}}" }}"
+
+    - name: evict
+      inputs:
+        parameters:
+          - name: bucket
+          - name: prefix
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [ais, evict]
+        args:
+          - "{{ "{{inputs.parameters.bucket}}" }}"
+          - "--prefix={{ "{{inputs.parameters.prefix}}" }}"
+          - "--keep-md"
+          - "--wait"

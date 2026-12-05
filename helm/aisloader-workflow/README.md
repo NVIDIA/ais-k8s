@@ -67,6 +67,7 @@ $ argo -n argo submit --from workflowtemplate/aisloader-bench \
 |-----------|----------|-------------------------------------------------------------------------------|
 | `config`  | required | aisloader config file contents, passed to aisloader with `-config`.           |
 | `listOut` | `""`     | Object URI to write the object list to. Runs the [list step](#list) when set. |
+| `evict`   | `false`  | Set to `true` to [evict cached objects](#evict) before the benchmark.         |
 
 ## Steps
 
@@ -82,3 +83,14 @@ The listing options in `config` decide which objects are in the list.
 See [Writing an object-name list](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md#writing-an-object-name-list) for which options apply.
 When `listOut` is set, `config` cannot set `filelist` or `filelist-obj`.
 To reuse an existing list without listing again, leave `listOut` unset and set `filelist-obj` to the list in `config`.
+For PUT-only workloads (`pctput: 100`), leave `listOut` unset to avoid listing objects the loaders never read.
+
+### Evict
+
+For cold GETs, pass `-p evict=true` to evict cached objects from the remote bucket named in `config`.
+When `listOut` is set, the list step runs first so `arch.list` can read cached shards before eviction.
+To evict a subset of objects, set `subdir` to a plain object-name prefix.
+The workflow passes the resolved prefix to [`ais evict --prefix`](https://github.com/NVIDIA/aistore/blob/main/docs/cli/evicting_buckets_andor_data.md#example-evict-by-prefix).
+An empty `subdir` evicts the whole bucket and preserves its properties.
+The workflow rejects `evict=true` when `config` sets `filelist-obj`.
+Eviction fails for a local AIS bucket.
