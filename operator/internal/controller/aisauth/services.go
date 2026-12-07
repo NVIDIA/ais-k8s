@@ -45,5 +45,6 @@ func (r *Reconciler) applyOrDeleteService(
 	if service != nil {
 		return r.client.ApplyService(ctx, service)
 	}
-	return r.client.DeleteOwnedService(ctx, name, authn)
+	_, err := r.client.DeleteOwnedService(ctx, name, authn)
+	return err
 }

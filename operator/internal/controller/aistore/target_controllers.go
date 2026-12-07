@@ -85,7 +85,7 @@ func (r *Reconciler) reconcileTargetPDB(ctx context.Context, ais *aisv1.AIStore)
 	}
 	// PDB not enabled, delete if exists
 	pdbName := target.PDBNSName(ais)
-	deleted, err := r.k8sClient.DeletePDBIfExists(ctx, pdbName)
+	deleted, err := r.k8sClient.DeleteOwnedPDB(ctx, pdbName, ais)
 	if err != nil {
 		return err
 	}
@@ -97,20 +97,20 @@ func (r *Reconciler) reconcileTargetPDB(ctx context.Context, ais *aisv1.AIStore)
 
 func (r *Reconciler) cleanupTarget(ctx context.Context, ais *aisv1.AIStore) (updated bool, err error) {
 	return cmn.AnyFunc(
-		func() (bool, error) { return r.k8sClient.DeletePDBIfExists(ctx, target.PDBNSName(ais)) },
+		func() (bool, error) { return r.k8sClient.DeleteOwnedPDB(ctx, target.PDBNSName(ais), ais) },
 		func() (bool, error) { return r.cleanupTargetSS(ctx, ais) },
-		func() (bool, error) { return r.k8sClient.DeleteServiceIfExists(ctx, ais.TargetHeadlessSVCNSName()) },
+		func() (bool, error) { return r.k8sClient.DeleteOwnedService(ctx, ais.TargetHeadlessSVCNSName(), ais) },
 		func() (bool, error) {
-			return r.k8sClient.DeleteAllServicesIfExist(ctx, ais.Namespace, cmn.NewServiceLabels(ais.Name, target.ServiceLabelLB))
+			return r.k8sClient.DeleteAllOwnedServices(ctx, ais.Namespace, cmn.NewServiceLabels(ais.Name, target.ServiceLabelLB), ais)
 		},
-		func() (bool, error) { return r.k8sClient.DeleteConfigMapIfExists(ctx, target.ConfigMapNSName(ais)) },
+		func() (bool, error) { return r.k8sClient.DeleteOwnedConfigMap(ctx, target.ConfigMapNSName(ais), ais) },
 	)
 }
 
 func (r *Reconciler) cleanupTargetSS(ctx context.Context, ais *aisv1.AIStore) (anyUpdated bool, err error) {
 	logf.FromContext(ctx).Info("Cleaning up target statefulset")
 	targetSS := target.StatefulSetNSName(ais)
-	return r.k8sClient.DeleteStatefulSetIfExists(ctx, targetSS)
+	return r.k8sClient.DeleteOwnedStatefulSet(ctx, targetSS, ais)
 }
 
 func (r *Reconciler) handleTargetState(ctx context.Context, ais *aisv1.AIStore) (result ctrl.Result, err error) {
@@ -865,7 +865,7 @@ func (r *Reconciler) removeTargetLoadBalancers(ctx context.Context, ais *aisv1.A
 	}
 	for _, idx := range outgoing {
 		svcName := target.LoadBalancerSVCNSName(ais, idx)
-		_, err := r.k8sClient.DeleteServiceIfExists(ctx, svcName)
+		_, err := r.k8sClient.DeleteOwnedService(ctx, svcName, ais)
 		if err != nil {
 			return err
 		}

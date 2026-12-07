@@ -15,8 +15,9 @@ See our guide for deploying [AIStore on Kubernetes](../docs/README.md).
 
 The operator records which custom resource manages the Kubernetes objects it creates.
 Namespaced resources use controller owner references; cluster-scoped `AIStoreAuthProfile` resources use ownership labels.
-When deleting an `AIStore`, RBAC cleanup removes only its `ServiceAccount`, `Role`, and `RoleBinding` objects.
-Same-named RBAC objects controlled by another resource or without a controller owner reference remain unchanged.
+When a managed custom resource is deleted, the operator deletes only the objects that resource controls.
+The operator does not delete objects controlled by another resource or without a recorded owner or specific operator labels (see [PVC and PV Cleanup](../docs/redeployment.md#pvc-and-pv-cleanup)).
+An `AIStoreAuth` adopts an existing PVC with its AuthN data PVC name if that PVC has no controller owner reference.
 
 ## Deploying AIS
 ### Prerequisites

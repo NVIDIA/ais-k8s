@@ -32,7 +32,7 @@ func (r *Reconciler) reconcileTLSCertificate(ctx context.Context, authn *authv1a
 
 // deleteCertificate removes the Certificate at the name the operator derives for this CR.
 func (r *Reconciler) deleteCertificate(ctx context.Context, authn *authv1alpha1.AIStoreAuth) error {
-	_, err := r.client.DeleteResourceIfExists(ctx, authnres.TLSCertificate(authn))
+	_, err := r.client.DeleteOwnedCertificate(ctx, authnres.TLSCertificate(authn), authn)
 	return err
 }
 

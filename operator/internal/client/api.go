@@ -328,9 +328,33 @@ func (c *K8sClient) DeleteAuthProfile(ctx context.Context, name string, owner cl
 }
 
 // DeleteOwnedService deletes the named Service if owner owns it.
-func (c *K8sClient) DeleteOwnedService(ctx context.Context, name types.NamespacedName, owner client.Object) error {
-	_, err := c.deleteOwned(ctx, name, &corev1.Service{}, owner)
-	return err
+func (c *K8sClient) DeleteOwnedService(ctx context.Context, name types.NamespacedName, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, name, &corev1.Service{}, owner)
+}
+
+// DeleteOwnedConfigMap deletes the named ConfigMap if owner controls it.
+func (c *K8sClient) DeleteOwnedConfigMap(ctx context.Context, name types.NamespacedName, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, name, &corev1.ConfigMap{}, owner)
+}
+
+// DeleteOwnedStatefulSet deletes the named StatefulSet if owner controls it.
+func (c *K8sClient) DeleteOwnedStatefulSet(ctx context.Context, name types.NamespacedName, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, name, &appsv1.StatefulSet{}, owner)
+}
+
+// DeleteOwnedDeployment deletes the named Deployment if owner controls it.
+func (c *K8sClient) DeleteOwnedDeployment(ctx context.Context, name types.NamespacedName, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, name, &appsv1.Deployment{}, owner)
+}
+
+// DeleteOwnedPDB deletes the named PodDisruptionBudget if owner controls it.
+func (c *K8sClient) DeleteOwnedPDB(ctx context.Context, name types.NamespacedName, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, name, &policyv1.PodDisruptionBudget{}, owner)
+}
+
+// DeleteOwnedCertificate deletes cert if owner controls it.
+func (c *K8sClient) DeleteOwnedCertificate(ctx context.Context, cert *certmanagerv1.Certificate, owner client.Object) (bool, error) {
+	return c.deleteOwned(ctx, client.ObjectKeyFromObject(cert), cert, owner)
 }
 
 // DeleteOwnedRoleBinding deletes rb if owner controls it.
@@ -528,11 +552,8 @@ func allowObjNotFound(obj client.Object, err error) (bool, error) {
 	return true, nil
 }
 
-func (c *K8sClient) DeleteServiceIfExists(ctx context.Context, name types.NamespacedName) (existed bool, err error) {
-	return DeleteResourceIfExists[*corev1.Service](c, ctx, name)
-}
-
-func (c *K8sClient) DeleteAllServicesIfExist(ctx context.Context, namespace string, labels client.MatchingLabels) (anyExisted bool, err error) {
+// DeleteAllOwnedServices deletes the Services matching labels that owner controls.
+func (c *K8sClient) DeleteAllOwnedServices(ctx context.Context, namespace string, labels client.MatchingLabels, owner client.Object) (anyExisted bool, err error) {
 	svcs := &corev1.ServiceList{}
 	err = c.client.List(ctx, svcs, client.InNamespace(namespace), labels)
 	if err != nil {
@@ -543,8 +564,13 @@ func (c *K8sClient) DeleteAllServicesIfExist(ctx context.Context, namespace stri
 	}
 
 	for i := range svcs.Items {
+		svc := &svcs.Items[i]
+		if !c.isOwnedBy(svc, owner) {
+			continue
+		}
+		uid := svc.GetUID()
 		var existed bool
-		existed, err = c.DeleteResourceIfExists(ctx, &svcs.Items[i])
+		existed, err = c.DeleteResourceIfExists(ctx, svc, client.Preconditions{UID: &uid})
 		if err != nil {
 			return
 		}
@@ -584,28 +610,12 @@ func (c *K8sClient) deleteAllPVCsIfExist(ctx context.Context, pvcs *corev1.Persi
 	return
 }
 
-func (c *K8sClient) DeleteStatefulSetIfExists(ctx context.Context, name types.NamespacedName) (existed bool, err error) {
-	return DeleteResourceIfExists[*appsv1.StatefulSet](c, ctx, name)
-}
-
-func (c *K8sClient) DeleteDeploymentIfExists(ctx context.Context, name types.NamespacedName) (existed bool, err error) {
-	return DeleteResourceIfExists[*appsv1.Deployment](c, ctx, name)
-}
-
-func (c *K8sClient) DeleteConfigMapIfExists(ctx context.Context, name types.NamespacedName) (existed bool, err error) {
-	return DeleteResourceIfExists[*corev1.ConfigMap](c, ctx, name)
-}
-
 func (c *K8sClient) DeletePodIfExists(ctx context.Context, name types.NamespacedName) (existed bool, err error) {
 	return DeleteResourceIfExists[*corev1.Pod](c, ctx, name)
 }
 
 func (c *K8sClient) GetPDB(ctx context.Context, name types.NamespacedName) (*policyv1.PodDisruptionBudget, error) {
 	return getResource[*policyv1.PodDisruptionBudget](c.client, ctx, name)
-}
-
-func (c *K8sClient) DeletePDBIfExists(ctx context.Context, name types.NamespacedName) (existed bool, err error) {
-	return DeleteResourceIfExists[*policyv1.PodDisruptionBudget](c, ctx, name)
 }
 
 func (c *K8sClient) GetRunningPod(ctx context.Context, name types.NamespacedName) (pod *corev1.Pod, err error) {

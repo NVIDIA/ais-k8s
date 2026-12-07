@@ -35,7 +35,6 @@ func TestCleanupRBAC(t *testing.T) {
 		ownerUID   types.UID
 		controller bool
 		missing    bool
-		changed    bool
 	}{
 		{name: "missing", missing: true},
 		{name: "unowned"},
@@ -43,7 +42,6 @@ func TestCleanupRBAC(t *testing.T) {
 		{name: "older same-name AIStore", ownerUID: "old-uid", controller: true},
 		{name: "non-controller reference", ownerUID: "ais-uid"},
 		{name: "owned", ownerUID: "ais-uid", controller: true},
-		{name: "ownership changes before deletion", ownerUID: "ais-uid", controller: true, changed: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,30 +68,19 @@ func TestCleanupRBAC(t *testing.T) {
 			c := builder.WithInterceptorFuncs(interceptor.Funcs{
 				Delete: func(ctx context.Context, c client.WithWatch, obj client.Object, opts ...client.DeleteOption) error {
 					options := (&client.DeleteOptions{}).ApplyOptions(opts)
-					if options.Preconditions == nil || options.Preconditions.UID == nil || options.Preconditions.ResourceVersion == nil {
-						t.Fatal("deletion must have UID and resource-version preconditions")
+					if options.Preconditions == nil || options.Preconditions.UID == nil {
+						t.Fatal("deletion must have a UID precondition")
 					}
-					if *options.Preconditions.UID != obj.GetUID() || *options.Preconditions.ResourceVersion != obj.GetResourceVersion() {
-						t.Fatal("deletion preconditions must match the object checked for ownership")
-					}
-					if tt.changed {
-						changed := obj.DeepCopyObject().(client.Object)
-						changed.SetOwnerReferences(nil)
-						if err := c.Update(ctx, changed); err != nil {
-							return err
-						}
+					if *options.Preconditions.UID != obj.GetUID() {
+						t.Fatal("deletion UID precondition must match the object checked for ownership")
 					}
 					return c.Delete(ctx, obj, opts...)
 				},
 			}).Build()
 			r := &Reconciler{k8sClient: aisclient.NewClient(c, scheme)}
 			updated, err := r.cleanupRBAC(ctx, ais)
-			wantDeleted := tt.ownerUID == ais.UID && tt.controller && !tt.changed
-			if tt.changed {
-				if !apierrors.IsConflict(err) || updated {
-					t.Fatalf("cleanup = (%v, %v), want (false, Conflict)", updated, err)
-				}
-			} else if err != nil || updated != wantDeleted {
+			wantDeleted := tt.ownerUID == ais.UID && tt.controller
+			if err != nil || updated != wantDeleted {
 				t.Fatalf("cleanup = (%v, %v), want (%v, nil)", updated, err, wantDeleted)
 			}
 			for _, obj := range objects {

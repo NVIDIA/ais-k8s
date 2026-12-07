@@ -116,10 +116,14 @@ func (r *Reconciler) checkProxySvcEndpoints(ctx context.Context, ais *aisv1.AISt
 
 func (r *Reconciler) cleanupProxy(ctx context.Context, ais *aisv1.AIStore) (anyExisted bool, err error) {
 	return cmn.AnyFunc(
-		func() (bool, error) { return r.k8sClient.DeleteStatefulSetIfExists(ctx, proxy.StatefulSetNSName(ais)) },
-		func() (bool, error) { return r.k8sClient.DeleteServiceIfExists(ctx, ais.ProxyHeadlessSVCNSName()) },
-		func() (bool, error) { return r.k8sClient.DeleteServiceIfExists(ctx, proxy.LoadBalancerSVCNSName(ais)) },
-		func() (bool, error) { return r.k8sClient.DeleteConfigMapIfExists(ctx, proxy.ConfigMapNSName(ais)) },
+		func() (bool, error) {
+			return r.k8sClient.DeleteOwnedStatefulSet(ctx, proxy.StatefulSetNSName(ais), ais)
+		},
+		func() (bool, error) { return r.k8sClient.DeleteOwnedService(ctx, ais.ProxyHeadlessSVCNSName(), ais) },
+		func() (bool, error) {
+			return r.k8sClient.DeleteOwnedService(ctx, proxy.LoadBalancerSVCNSName(ais), ais)
+		},
+		func() (bool, error) { return r.k8sClient.DeleteOwnedConfigMap(ctx, proxy.ConfigMapNSName(ais), ais) },
 	)
 }
 

@@ -11,6 +11,7 @@ import (
 
 	"github.com/ais-operator/internal/resources/ownerref"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/types"
@@ -47,6 +48,9 @@ func (c *K8sClient) applyAtVersion(ctx context.Context, ac runtime.ApplyConfigur
 // deleteOwned deletes the object at key if owner owns it. It leaves a missing or non-owned object unchanged.
 func (c *K8sClient) deleteOwned(ctx context.Context, key types.NamespacedName, existing, owner client.Object) (bool, error) {
 	rv, err := c.ownedResourceVersion(ctx, key, existing, owner)
+	if meta.IsNoMatchError(err) {
+		return false, nil
+	}
 	if errors.Is(err, errNotOwned) {
 		logf.FromContext(ctx).V(1).Info("Leaving non-owned object unchanged", "key", key)
 		return false, nil
@@ -55,7 +59,11 @@ func (c *K8sClient) deleteOwned(ctx context.Context, key types.NamespacedName, e
 		return false, err
 	}
 	uid := existing.GetUID()
-	return c.DeleteResourceIfExists(ctx, existing, client.Preconditions{UID: &uid, ResourceVersion: &rv})
+	pre := client.Preconditions{UID: &uid}
+	if labelOwned(existing, owner) {
+		pre.ResourceVersion = &rv
+	}
+	return c.DeleteResourceIfExists(ctx, existing, pre)
 }
 
 var errNotOwned = errors.New("exists but is not owned by its declared owner")
@@ -86,14 +94,18 @@ func (c *K8sClient) isOwnedBy(obj, owner client.Object) bool {
 	if owner == nil {
 		return false
 	}
-	// Kubernetes does not resolve an OwnerReference from a cluster-scoped object to a namespaced owner,
-	// so labels record the owner.
-	if obj.GetNamespace() == "" && owner.GetNamespace() != "" {
+	if labelOwned(obj, owner) {
 		recorded, ok := ownerref.GetLabeledOwner(obj)
 		want := ownerref.LabeledOwner{Kind: c.kindOf(owner), NamespacedName: client.ObjectKeyFromObject(owner)}
 		return ok && recorded == want
 	}
 	return metav1.IsControlledBy(obj, owner)
+}
+
+// labelOwned reports whether labels, not an owner reference, record owner's ownership of obj.
+// Kubernetes does not resolve an OwnerReference from a cluster-scoped object to a namespaced owner.
+func labelOwned(obj, owner client.Object) bool {
+	return obj.GetNamespace() == "" && owner.GetNamespace() != ""
 }
 
 // kindOf returns the kind of obj, or "" if the kind is unknown.

@@ -930,7 +930,7 @@ func (r *Reconciler) reconcileClusterTLSCertificate(ctx context.Context, ais *ai
 		return r.k8sClient.ApplyCertificate(ctx, cmn.NewCertificate(ais, hosts))
 	}
 	// Delete Certificate if it exists
-	_, err := r.k8sClient.DeleteResourceIfExists(ctx, cmn.TLSCertificate(ais))
+	_, err := r.k8sClient.DeleteOwnedCertificate(ctx, cmn.TLSCertificate(ais), ais)
 	return err
 }
 
@@ -938,7 +938,7 @@ func (r *Reconciler) reconcilePublicTLSCertificate(ctx context.Context, ais *ais
 	if ais.UsePublicTLSCertificate() {
 		return r.k8sClient.ApplyCertificate(ctx, cmn.NewPublicCertificate(ais))
 	}
-	_, err := r.k8sClient.DeleteResourceIfExists(ctx, cmn.PublicTLSCertificate(ais))
+	_, err := r.k8sClient.DeleteOwnedCertificate(ctx, cmn.PublicTLSCertificate(ais), ais)
 	return err
 }
 
@@ -988,7 +988,7 @@ func (r *Reconciler) removeAdminClientResources(ctx context.Context, ais *aisv1.
 	return cmn.AnyFunc(
 		func() (bool, error) {
 			nsName := adminclient.DeploymentNSName(ais)
-			deleted, err := r.k8sClient.DeleteDeploymentIfExists(ctx, nsName)
+			deleted, err := r.k8sClient.DeleteOwnedDeployment(ctx, nsName, ais)
 			if deleted {
 				logf.FromContext(ctx).Info("Deleted admin client deployment", "name", nsName.Name)
 			}
