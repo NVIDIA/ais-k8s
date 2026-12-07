@@ -174,13 +174,13 @@ func TestValidateShutdownWithEmptyDir(t *testing.T) {
 		name            string
 		stateStorage    *StateStorage
 		shutdownCluster *bool
-		wantErr         bool
+		wantWarn        bool
 	}{
 		{
-			name:            "emptyDir with shutdown enabled errors",
+			name:            "emptyDir with shutdown enabled warns",
 			stateStorage:    &StateStorage{EmptyDir: &StateEmptyDirConfig{}},
 			shutdownCluster: aisapc.Ptr(true),
-			wantErr:         true,
+			wantWarn:        true,
 		},
 		{
 			name:            "emptyDir with shutdown disabled is valid",
@@ -208,11 +208,12 @@ func TestValidateShutdownWithEmptyDir(t *testing.T) {
 			ais := &AIStore{}
 			ais.Spec.StateStorage = tt.stateStorage
 			ais.Spec.ShutdownCluster = tt.shutdownCluster
-			_, err := ais.validateShutdownWithEmptyDir()
-			if tt.wantErr {
-				Expect(err).To(HaveOccurred())
+			warns, err := ais.validateShutdownWithEmptyDir()
+			Expect(err).ToNot(HaveOccurred())
+			if tt.wantWarn {
+				Expect(warns).To(HaveLen(1))
 			} else {
-				Expect(err).ToNot(HaveOccurred())
+				Expect(warns).To(BeEmpty())
 			}
 		})
 	}

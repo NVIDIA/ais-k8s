@@ -1342,6 +1342,70 @@ var _ = Describe("AIStoreController", func() {
 			Expect(ais.Annotations).ToNot(HaveKey(cmn.PodDerivedNodeIDsAnnotation))
 		})
 
+		Describe("shutdown and resume", func() {
+			// setUp stores a cluster in `state` that should run, with both StatefulSets at 0 replicas.
+			setUp := func(ctx SpecContext, state aisv1.ClusterState) *aisv1.AIStore {
+				ais := &aisv1.AIStore{}
+				Expect(c.Get(ctx, key, ais)).To(Succeed())
+				controllerutil.AddFinalizer(ais, aisFinalizer)
+				ais.Spec.ShutdownCluster = apc.Ptr(false)
+				ais.Spec.ProxySpec.Size = apc.Ptr[int32](3)
+				ais.Spec.TargetSpec.Size = apc.Ptr[int32](2)
+				Expect(c.Update(ctx, ais)).To(Succeed())
+				ais.Status.State = state
+				Expect(c.Status().Update(ctx, ais)).To(Succeed())
+				Expect(c.Create(ctx, proxy.NewProxyStatefulSet(ais, 0))).To(Succeed())
+				Expect(c.Create(ctx, target.NewTargetSS(ais, 0))).To(Succeed())
+				return ais
+			}
+			getSS := func(ctx SpecContext, name types.NamespacedName) *appsv1.StatefulSet {
+				ss := &appsv1.StatefulSet{}
+				Expect(c.Get(ctx, name, ss)).To(Succeed())
+				return ss
+			}
+
+			DescribeTable("scales the proxy and target StatefulSets up together on resume",
+				func(ctx SpecContext, targetMissing bool) {
+					ais := setUp(ctx, aisv1.ClusterShutdown)
+					if targetMissing {
+						Expect(c.Delete(ctx, getSS(ctx, target.StatefulSetNSName(ais)))).To(Succeed())
+					}
+
+					_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+					Expect(err).ToNot(HaveOccurred())
+
+					Expect(*getSS(ctx, proxy.StatefulSetNSName(ais)).Spec.Replicas).To(Equal(ais.GetProxySize()))
+					Expect(*getSS(ctx, target.StatefulSetNSName(ais)).Spec.Replicas).To(Equal(ais.GetTargetSize()))
+					Expect(c.Get(ctx, key, ais)).To(Succeed())
+					Expect(ais.HasState(aisv1.ClusterUpgrading)).To(BeTrue())
+				},
+				Entry("with both StatefulSets present", false),
+				Entry("with the target StatefulSet missing", true),
+			)
+
+			DescribeTable("completes a canceled shutdown before resuming",
+				func(ctx SpecContext, targetMissing bool) {
+					ais := setUp(ctx, aisv1.ClusterShuttingDown)
+					if targetMissing {
+						Expect(c.Delete(ctx, getSS(ctx, target.StatefulSetNSName(ais)))).To(Succeed())
+					}
+
+					_, err := r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(*getSS(ctx, proxy.StatefulSetNSName(ais)).Spec.Replicas).To(BeZero())
+					Expect(c.Get(ctx, key, ais)).To(Succeed())
+					Expect(ais.HasState(aisv1.ClusterShutdown)).To(BeTrue())
+
+					_, err = r.Reconcile(ctx, ctrl.Request{NamespacedName: key})
+					Expect(err).ToNot(HaveOccurred())
+					Expect(*getSS(ctx, proxy.StatefulSetNSName(ais)).Spec.Replicas).To(Equal(ais.GetProxySize()))
+					Expect(*getSS(ctx, target.StatefulSetNSName(ais)).Spec.Replicas).To(Equal(ais.GetTargetSize()))
+				},
+				Entry("with both StatefulSets present", false),
+				Entry("with the target StatefulSet missing", true),
+			)
+		})
+
 		It("rewrites the Certificate SANs as the public network DNS mode changes", func(ctx SpecContext) {
 			for _, step := range []struct {
 				mode                 aisv1.PubNetDNSMode

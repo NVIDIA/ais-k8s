@@ -34,9 +34,8 @@ For the reasons below, if local AIStore bucket data must remain persisted throug
 
 ### Limitations
 
-Note that with `emptyDir`, the `shutdownCluster` option is disabled. 
-This is to protect against losing the cluster UUID from the cluster map when all pods are deleted.
-If all pods are deleted at the same time due to any reason, all data in the state volumes is lost.
+If all pods are deleted at the same time for any reason, including `shutdownCluster`, all data in the state volumes is lost.
+Before AIStore 5.0, do not use `shutdownCluster` with `emptyDir`: the primary creates a new cluster UUID on resume and the targets cannot rejoin.
 Bucket metadata lives on the data mounts and must match the UUID in the cluster map, so the UUID must not be regenerated.
 
 In AIStore versions 5.0 or newer, the cluster map is also persisted on a data mount on each target to protect against UUID loss. 

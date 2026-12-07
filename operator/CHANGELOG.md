@@ -26,6 +26,8 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 - For clusters using data volumes with `useHostPath`, skip applying and remove the env var `AIS_DAEMON_ID_SOURCE=k8s-pod` and the annotation `aistore.nvidia.com/pod-derived-node-ids: "true"`
     - Existing pods roll once to drop the env var.
     - See [Host Path Data Mounts](README.md#host-path-data-mounts) for details.
+- Scale the proxy and target `StatefulSet` up together when a cluster resumes from `spec.shutdownCluster`. A shutdown canceled while in progress now completes before the cluster resumes.
+- Allow `spec.shutdownCluster` with `spec.stateStorage.emptyDir`, with a webhook warning that it requires AIStore 5.0 or later to keep the cluster UUID.
 
 #### AIStoreAuth
 

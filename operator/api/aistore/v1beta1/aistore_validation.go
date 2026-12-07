@@ -78,9 +78,10 @@ func (ais *AIStore) validateStateStorage() (admission.Warnings, error) {
 	return nil, nil
 }
 
+// validateShutdownWithEmptyDir warns that shutdown with emptyDir state keeps the cluster UUID only on AIStore 5.0 or later.
 func (ais *AIStore) validateShutdownWithEmptyDir() (admission.Warnings, error) {
 	if ais.Spec.UsesStateEmptyDir() && ais.ShouldBeShutdown() {
-		return nil, fmt.Errorf("shutdownCluster cannot be enabled when stateStorage.emptyDir is used; emptyDir state is ephemeral and is lost when the cluster is shut down")
+		return admission.Warnings{"shutdownCluster with stateStorage.emptyDir requires AIStore 5.0 or later to keep the cluster UUID"}, nil
 	}
 	return nil, nil
 }

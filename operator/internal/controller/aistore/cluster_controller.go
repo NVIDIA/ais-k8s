@@ -158,17 +158,14 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 	switch {
 	case ais.HasState(aisv1.ClusterShuttingDown):
-		if !ais.ShouldBeShutdown() {
-			// Aborts shutdown process -- reset state and reconcile back to normal
-			err = r.updateStatusWithState(ctx, ais, aisv1.ClusterUpgrading)
-			return reconcile.Result{}, err
-		}
+		// A canceled shutdown still completes, so resume always starts from zero replicas.
 		return r.shutdownCluster(ctx, ais)
 	case ais.HasState(aisv1.ClusterShutdown):
 		// Remain in shutdown state unless the spec field changes
 		if ais.ShouldBeShutdown() {
 			return reconcile.Result{}, nil
 		}
+		return r.resumeCluster(ctx, ais)
 	case ais.HasState(aisv1.ClusterDecommissioning):
 		return r.decommissionCluster(ctx, ais)
 	case ais.HasState(aisv1.ClusterCleanup):
@@ -305,19 +302,13 @@ func (r *Reconciler) shutdownCluster(ctx context.Context, ais *aisv1.AIStore) (r
 	logger := logf.FromContext(ctx)
 
 	// Scale proxy statefulset to 0 and wait for it to finish
-	if _, err = r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), 0); err != nil {
-		return reconcile.Result{}, err
-	}
-	proxyFinished, err := r.k8sClient.IsStatefulSetSize(ctx, proxy.StatefulSetNSName(ais), 0)
+	proxyFinished, err := r.scaleStatefulSetToZero(ctx, proxy.StatefulSetNSName(ais))
 	if err != nil || !proxyFinished {
 		return reconcile.Result{RequeueAfter: aisShutdownRequeueDelay}, err
 	}
 
 	// Scale target statefulset to 0 and wait for it to finish
-	if _, err = r.k8sClient.UpdateStatefulSetReplicas(ctx, target.StatefulSetNSName(ais), 0); err != nil {
-		return reconcile.Result{}, err
-	}
-	targetFinished, err := r.k8sClient.IsStatefulSetSize(ctx, target.StatefulSetNSName(ais), 0)
+	targetFinished, err := r.scaleStatefulSetToZero(ctx, target.StatefulSetNSName(ais))
 	if err != nil || !targetFinished {
 		return reconcile.Result{RequeueAfter: aisShutdownRequeueDelay}, err
 	}
@@ -330,6 +321,43 @@ func (r *Reconciler) shutdownCluster(ctx context.Context, ais *aisv1.AIStore) (r
 	logger.Info("AIS cluster shutdown completed")
 	r.recorder.Eventf(ais, nil, corev1.EventTypeNormal, EventReasonShutdownCompleted, ActionFinishShutdown, "Shutdown completed")
 	return reconcile.Result{}, nil
+}
+
+// scaleStatefulSetToZero reports whether the StatefulSet has no replicas left; a missing StatefulSet has none.
+func (r *Reconciler) scaleStatefulSetToZero(ctx context.Context, name types.NamespacedName) (bool, error) {
+	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, name, 0); err != nil {
+		if k8serrors.IsNotFound(err) {
+			return true, nil
+		}
+		return false, err
+	}
+	return r.k8sClient.IsStatefulSetSize(ctx, name, 0)
+}
+
+// resumeCluster scales the proxy and target StatefulSets back to their desired sizes.
+func (r *Reconciler) resumeCluster(ctx context.Context, ais *aisv1.AIStore) (reconcile.Result, error) {
+	// Scale both together. A primary without stored state creates a new cluster UUID
+	// if no target joins before its startup timeout.
+	_, err := r.k8sClient.GetStatefulSet(ctx, target.StatefulSetNSName(ais))
+	targetMissing := k8serrors.IsNotFound(err)
+	if err != nil && !targetMissing {
+		return reconcile.Result{}, err
+	}
+	if targetMissing {
+		if _, err := r.initTargets(ctx, ais); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais.GetProxySize()); k8sclient.IgnoreNotFound(err) != nil {
+		return reconcile.Result{}, err
+	}
+	if !targetMissing {
+		if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, target.StatefulSetNSName(ais), ais.GetTargetSize()); err != nil {
+			return reconcile.Result{}, err
+		}
+	}
+	logf.FromContext(ctx).Info("Resuming AIS cluster from shutdown")
+	return reconcile.Result{RequeueAfter: aisShutdownRequeueDelay}, r.updateStatusWithState(ctx, ais, aisv1.ClusterUpgrading)
 }
 
 func (r *Reconciler) decommissionCluster(ctx context.Context, ais *aisv1.AIStore) (reconcile.Result, error) {
