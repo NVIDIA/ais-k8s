@@ -797,3 +797,54 @@ func TestAIStoreValidateSize(t *testing.T) {
 		})
 	}
 }
+
+func TestBackendSecrets(t *testing.T) {
+	const (
+		oldName = "old-creds"
+		newName = "new-creds"
+	)
+	tests := []struct {
+		name         string
+		spec         AIStoreSpec
+		wantSecrets  [3]*string // GCP, AWS, OCI
+		wantWarnings int
+		wantCloud    bool // HasCloudBackend
+	}{
+		{name: "no backend"},
+		{
+			name: "deprecated fields",
+			spec: AIStoreSpec{
+				GCPSecretName: aisapc.Ptr(oldName), AWSSecretName: aisapc.Ptr(oldName), OCISecretName: aisapc.Ptr(oldName),
+			},
+			wantSecrets:  [3]*string{aisapc.Ptr(oldName), aisapc.Ptr(oldName), aisapc.Ptr(oldName)},
+			wantWarnings: 3,
+			wantCloud:    true,
+		},
+		{
+			name: "backend fields",
+			spec: AIStoreSpec{Backend: &BackendSpec{
+				GCP: &GCPBackendSpec{SecretName: aisapc.Ptr(newName)},
+				AWS: &AWSBackendSpec{SecretName: aisapc.Ptr(newName)},
+				OCI: &OCIBackendSpec{SecretName: aisapc.Ptr(newName)},
+			}},
+			wantSecrets: [3]*string{aisapc.Ptr(newName), aisapc.Ptr(newName), aisapc.Ptr(newName)},
+			wantCloud:   true,
+		},
+		{
+			name:      "empty backend provider",
+			spec:      AIStoreSpec{Backend: &BackendSpec{GCP: &GCPBackendSpec{}}},
+			wantCloud: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			ais := &AIStore{Spec: tt.spec}
+			g.Expect(ais.Spec.DeprecatedBackendMessages()).To(HaveLen(tt.wantWarnings))
+			g.Expect(ais.Spec.GCPSecret()).To(Equal(tt.wantSecrets[0]))
+			g.Expect(ais.Spec.AWSSecret()).To(Equal(tt.wantSecrets[1]))
+			g.Expect(ais.Spec.OCISecret()).To(Equal(tt.wantSecrets[2]))
+			g.Expect(ais.Spec.HasCloudBackend()).To(Equal(tt.wantCloud))
+		})
+	}
+}

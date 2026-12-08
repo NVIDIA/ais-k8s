@@ -425,8 +425,11 @@ kind: AIStore
 metadata:
   name: aistore-sample
 spec:
-  gcpSecretName: "gcp-creds" # corresponding secret name just created for GCP credential
-  awsSecretName: "aws-creds" # corresponding secret name just created for AWS credential
+  backend:
+    gcp:
+      secretName: "gcp-creds" # corresponding secret name just created for GCP credential
+    aws:
+      secretName: "aws-creds" # corresponding secret name just created for AWS credential
 ...
 ```
 

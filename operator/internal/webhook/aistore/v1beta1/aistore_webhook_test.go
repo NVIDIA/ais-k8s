@@ -900,9 +900,11 @@ func secretEnvPath(component string) string {
 func secretAIS() *aisv1.AIStore {
 	ais := &aisv1.AIStore{}
 	ais.Namespace = tenantNS
-	ais.Spec.GCPSecretName = aisapc.Ptr("gcp-creds")
-	ais.Spec.AWSSecretName = aisapc.Ptr("aws-creds")
-	ais.Spec.OCISecretName = aisapc.Ptr("oci-creds")
+	ais.Spec.Backend = &aisv1.BackendSpec{
+		GCP: &aisv1.GCPBackendSpec{SecretName: aisapc.Ptr("gcp-creds")},
+		AWS: &aisv1.AWSBackendSpec{SecretName: aisapc.Ptr("aws-creds")},
+		OCI: &aisv1.OCIBackendSpec{SecretName: aisapc.Ptr("oci-creds")},
+	}
 	ais.Spec.TracingTokenSecretName = aisapc.Ptr("tracing-token")
 	ais.Spec.NodeJoin = &aisv1.NodeJoinSpec{SecretName: aisapc.Ptr("node-join-creds")}
 	ais.Spec.AuthNSecretName = aisapc.Ptr("authn-signing-key")
@@ -929,7 +931,7 @@ func TestValidateSecretRefs(t *testing.T) {
 			// spec.tls stays unset to exercise its nil guard
 			name: "references without a secret name are not reviewed",
 			ais: &aisv1.AIStore{Spec: aisv1.AIStoreSpec{
-				AWSSecretName:    aisapc.Ptr(""),
+				Backend:          &aisv1.BackendSpec{AWS: &aisv1.AWSBackendSpec{SecretName: aisapc.Ptr("")}},
 				ImagePullSecrets: []corev1.LocalObjectReference{{}},
 				ProxySpec:        aisv1.DaemonSpec{Env: nonSecretEnv()},
 			}},
@@ -939,8 +941,8 @@ func TestValidateSecretRefs(t *testing.T) {
 			ais: &aisv1.AIStore{
 				ObjectMeta: metav1.ObjectMeta{Namespace: tenantNS},
 				Spec: aisv1.AIStoreSpec{
-					AWSSecretName: aisapc.Ptr("shared-creds"),
-					ProxySpec:     aisv1.DaemonSpec{Env: []corev1.EnvVar{secretEnv("shared-creds")}},
+					Backend:   &aisv1.BackendSpec{AWS: &aisv1.AWSBackendSpec{SecretName: aisapc.Ptr("shared-creds")}},
+					ProxySpec: aisv1.DaemonSpec{Env: []corev1.EnvVar{secretEnv("shared-creds")}},
 					TargetSpec: aisv1.TargetSpec{
 						DaemonSpec: aisv1.DaemonSpec{Env: []corev1.EnvVar{secretEnv("shared-creds")}},
 					},
@@ -985,7 +987,7 @@ func TestValidateSecretRefs(t *testing.T) {
 		err := webhook.validateSecretRefs(ctx, secretAIS())
 		g.Expect(apierrors.IsInvalid(err)).To(BeTrue())
 		g.Expect(err).To(MatchError(ContainSubstring(
-			`spec.gcpSecretName: Forbidden: user "alice" is not authorized to get secrets resource "gcp-creds" in namespace "tenant"`)))
+			`spec.backend.gcp.secretName: Forbidden: user "alice" is not authorized to get secrets resource "gcp-creds" in namespace "tenant"`)))
 		// the remaining references are not reviewed after the first denial
 		g.Expect(*reviews).To(HaveLen(1))
 	})
@@ -1022,10 +1024,15 @@ func TestValidateSecretRefs(t *testing.T) {
 		{
 			name: "a repeated secret name reports its first field path",
 			setRef: func(spec *aisv1.AIStoreSpec) {
-				spec.AWSSecretName = aisapc.Ptr("shared-creds")
+				spec.Backend = &aisv1.BackendSpec{AWS: &aisv1.AWSBackendSpec{SecretName: aisapc.Ptr("shared-creds")}}
 				spec.ProxySpec.Env = []corev1.EnvVar{secretEnv("shared-creds")}
 			},
-			wantPath: "spec.awsSecretName",
+			wantPath: "spec.backend.aws.secretName",
+		},
+		{
+			name:     "an unauthorized deprecated backend secret is rejected",
+			setRef:   func(spec *aisv1.AIStoreSpec) { spec.OCISecretName = aisapc.Ptr("oci-creds") },
+			wantPath: "spec.ociSecretName",
 		},
 		{
 			name: "an unauthorized node join secret is rejected",
@@ -1058,7 +1065,7 @@ func TestValidateSpecReviewsSecretRefs(t *testing.T) {
 	_, err := webhook.validateSpec(admissionCtx(), nil, ais)
 
 	g.Expect(apierrors.IsInvalid(err)).To(BeTrue())
-	g.Expect(err).To(MatchError(ContainSubstring("spec.gcpSecretName")))
+	g.Expect(err).To(MatchError(ContainSubstring("spec.backend.gcp.secretName")))
 	g.Expect(*reviews).To(HaveLen(1))
 }
 

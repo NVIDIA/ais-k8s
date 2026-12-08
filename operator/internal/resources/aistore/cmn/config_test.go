@@ -378,8 +378,11 @@ var _ = Describe("Config", Label("short"), func() {
 							IntraDataPort:    aisapc.Ptr(intstr.FromString("51082")),
 						},
 					},
+					// Configure one backend via each supported method to test all flows
 					AWSSecretName: aisapc.Ptr("any-secret"),
-					GCPSecretName: aisapc.Ptr("any-secret"),
+					Backend: &aisv1.BackendSpec{
+						GCP: &aisv1.GCPBackendSpec{},
+					},
 					ConfigToUpdate: &aisv1.ConfigToUpdate{
 						Backend: &map[string]aisv1.Empty{
 							aisapc.OCI: {},

@@ -45,9 +45,9 @@ func appendCloudVolumes(ais *aisv1.AIStore, volumes []corev1.Volume) []corev1.Vo
 	}
 
 	secrets := []cloudSecret{
-		{ais.Spec.AWSSecretName, awsSecretVolume},
-		{ais.Spec.GCPSecretName, gcpSecretVolume},
-		{ais.Spec.OCISecretName, ociSecretVolume},
+		{ais.Spec.AWSSecret(), awsSecretVolume},
+		{ais.Spec.GCPSecret(), gcpSecretVolume},
+		{ais.Spec.OCISecret(), ociSecretVolume},
 	}
 
 	for _, secret := range secrets {
@@ -119,9 +119,9 @@ func appendCloudVolumeMounts(spec *aisv1.AIStoreSpec, mounts []corev1.VolumeMoun
 	}
 
 	configs := []cloudConfig{
-		{spec.AWSSecretName, DefaultAWSDir, awsSecretVolume},
-		{spec.GCPSecretName, DefaultGCPDir, gcpSecretVolume},
-		{spec.OCISecretName, DefaultOCIDir, ociSecretVolume},
+		{spec.AWSSecret(), DefaultAWSDir, awsSecretVolume},
+		{spec.GCPSecret(), DefaultGCPDir, gcpSecretVolume},
+		{spec.OCISecret(), DefaultOCIDir, ociSecretVolume},
 	}
 
 	for _, cfg := range configs {

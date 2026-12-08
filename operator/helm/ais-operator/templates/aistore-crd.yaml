@@ -1313,8 +1313,39 @@ spec:
                 description: Secret name containing AuthN's JWT signing key
                 type: string
               awsSecretName:
-                description: Secret name containing AWS config and credentials
+                description: 'Deprecated: use backend.aws.secretName.'
                 type: string
+              backend:
+                description: Backend configures the remote storage backends of the cluster.
+                properties:
+                  aws:
+                    description: AWSBackendSpec configures the AWS backend.
+                    properties:
+                      secretName:
+                        description: SecretName names a Secret containing the AWS config
+                          and credentials in the keys "config" and "credentials".
+                        minLength: 1
+                        type: string
+                    type: object
+                  gcp:
+                    description: GCPBackendSpec configures the GCP backend.
+                    properties:
+                      secretName:
+                        description: SecretName names a Secret containing the GCP credentials
+                          file in the key "gcp.json".
+                        minLength: 1
+                        type: string
+                    type: object
+                  oci:
+                    description: OCIBackendSpec configures the OCI backend.
+                    properties:
+                      secretName:
+                        description: SecretName names a Secret containing the OCI config
+                          and credentials.
+                        minLength: 1
+                        type: string
+                    type: object
+                type: object
               cleanupData:
                 description: |-
                   CleanupData determines whether to clean up user data (including buckets and objects) when the cluster is decommissioned.
@@ -1901,7 +1932,7 @@ spec:
                     type: boolean
                 type: object
               gcpSecretName:
-                description: Secret name containing GCP config and credentials
+                description: 'Deprecated: use backend.gcp.secretName.'
                 type: string
               hostnameMap:
                 additionalProperties:
@@ -2049,7 +2080,7 @@ spec:
                     type: string
                 type: object
               ociSecretName:
-                description: Secret name containing OCI config and credentials
+                description: 'Deprecated: use backend.oci.secretName.'
                 type: string
               operatorSkipVerifyCrt:
                 description: |-
@@ -6072,6 +6103,15 @@ spec:
             - message: cleanupData requires cleanupMetadata to be enabled
               rule: '!has(self.cleanupData) || !self.cleanupData || (has(self.cleanupMetadata)
                 && self.cleanupMetadata)'
+            - message: gcpSecretName cannot be set together with backend.gcp.secretName
+              rule: '!(has(self.gcpSecretName) && has(self.backend) && has(self.backend.gcp)
+                && has(self.backend.gcp.secretName))'
+            - message: awsSecretName cannot be set together with backend.aws.secretName
+              rule: '!(has(self.awsSecretName) && has(self.backend) && has(self.backend.aws)
+                && has(self.backend.aws.secretName))'
+            - message: ociSecretName cannot be set together with backend.oci.secretName
+              rule: '!(has(self.ociSecretName) && has(self.backend) && has(self.backend.oci)
+                && has(self.backend.oci.secretName))'
           status:
             description: AIStoreStatus defines the observed state of AIStore
             properties:

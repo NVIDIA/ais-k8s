@@ -13,6 +13,15 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 >**IMPORTANT**: Clusters using data volumes with `useHostPath` that already run a post-v5.2 AIStore build with pod-derived IDs must redeploy.
 > See [Compatibility](../docs/COMPATIBILITY.md#pod-derived-node-ids-and-host-path-data-mounts).
 
+### Added
+
+- `spec.backend` with three options: `gcp`, `aws`, and `oci`.
+  - An empty block enables a backend. Each block takes `secretName` to name the credentials Secret.
+    - With `secretName` set, the operator sets these variables, as it does for the deprecated fields:
+      - `GOOGLE_APPLICATION_CREDENTIALS=/var/gcp/gcp.json` for `gcp`
+      - `OCI_CLI_CONFIG_FILE=/root/.oci/config` for `oci`
+    - An empty block without `secretName` does not auto-populate these. To read an injected file, set the variable in `targetSpec.env`.
+
 ### Changed
 
 - Reject managed TLS `Secret` name collisions on admission and reconciliation for `AIStore` and `AIStoreAuth`.
@@ -32,6 +41,12 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 #### AIStoreAuth
 
 - Cleanup leaves in place a same-named AuthN `Service` or TLS `Certificate` that the `AIStoreAuth` does not control.
+
+### Deprecated
+
+- `spec.gcpSecretName`, `spec.awsSecretName`, and `spec.ociSecretName`. Use `spec.backend.gcp.secretName`, `spec.backend.aws.secretName`, and `spec.backend.oci.secretName`.
+  - The webhook warns on create and on spec updates. The CRD rejects a spec that sets both a deprecated field and its replacement.
+  - Existing clusters keep reconciling with the value they already have. Moving it to `spec.backend` does not roll pods.
 
 ---
 

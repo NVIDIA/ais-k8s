@@ -164,10 +164,10 @@ func publicNetEnv(ais *aisv1.AIStore) []corev1.EnvVar {
 
 func NewAISContainerEnv(ais *aisv1.AIStore) []corev1.EnvVar {
 	baseEnv := cmn.CommonEnv(ais)
-	if ais.Spec.HasGCPBackend() {
+	if ais.Spec.UsesGCPCredentialsFile() {
 		baseEnv = append(baseEnv, cmn.EnvFromValue(cmn.EnvGoogleCreds, filepath.Join(DefaultGCPDir, DefaultGCPConfig)))
 	}
-	if ais.Spec.HasOCIBackend() {
+	if ais.Spec.UsesOCIConfigFile() {
 		baseEnv = append(baseEnv,
 			cmn.EnvFromValue(cmn.EnvOCIConfig, filepath.Join(DefaultOCIDir, DefaultOCIConfig)),
 		)

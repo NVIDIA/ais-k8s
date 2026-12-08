@@ -300,6 +300,46 @@ var _ = Describe("AIStore", func() {
 					"annotations cannot set "+ExternalDNSHostnameAnnotation,
 				),
 			)
+
+			DescribeTable("backend", func(mutate func(*AIStoreSpec), expectedMessage string) {
+				spec := minimalSpec()
+				mutate(&spec)
+				ais := &AIStore{
+					ObjectMeta: metav1.ObjectMeta{Name: "ais", Namespace: namespace},
+					Spec:       spec,
+				}
+
+				err := k8sClient.Create(context.Background(), ais)
+				if expectedMessage == "" {
+					Expect(err).ToNot(HaveOccurred())
+					return
+				}
+				Expect(err).To(HaveOccurred())
+				Expect(err.Error()).To(ContainSubstring(expectedMessage))
+			},
+				Entry("accepts an empty provider block", func(s *AIStoreSpec) {
+					s.Backend = &BackendSpec{GCP: &GCPBackendSpec{}}
+				}, ""),
+				Entry("accepts a deprecated secret name beside an empty provider block", func(s *AIStoreSpec) {
+					s.GCPSecretName = aisapc.Ptr("creds")
+					s.Backend = &BackendSpec{GCP: &GCPBackendSpec{}}
+				}, ""),
+				Entry("rejects an empty secret name", func(s *AIStoreSpec) {
+					s.Backend = &BackendSpec{AWS: &AWSBackendSpec{SecretName: aisapc.Ptr("")}}
+				}, "spec.backend.aws.secretName in body should be at least 1 chars long"),
+				Entry("rejects a GCP secret name set in both fields", func(s *AIStoreSpec) {
+					s.GCPSecretName = aisapc.Ptr("old")
+					s.Backend = &BackendSpec{GCP: &GCPBackendSpec{SecretName: aisapc.Ptr("new")}}
+				}, "gcpSecretName cannot be set together with backend.gcp.secretName"),
+				Entry("rejects an AWS secret name set in both fields", func(s *AIStoreSpec) {
+					s.AWSSecretName = aisapc.Ptr("old")
+					s.Backend = &BackendSpec{AWS: &AWSBackendSpec{SecretName: aisapc.Ptr("new")}}
+				}, "awsSecretName cannot be set together with backend.aws.secretName"),
+				Entry("rejects an OCI secret name set in both fields", func(s *AIStoreSpec) {
+					s.OCISecretName = aisapc.Ptr("old")
+					s.Backend = &BackendSpec{OCI: &OCIBackendSpec{SecretName: aisapc.Ptr("new")}}
+				}, "ociSecretName cannot be set together with backend.oci.secretName"),
+			)
 		})
 
 		Describe("Custom validation", func() {

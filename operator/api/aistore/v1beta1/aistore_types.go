@@ -349,9 +349,47 @@ type NodeJoinSpec struct {
 	SecretName *string `json:"secretName,omitempty"`
 }
 
+// BackendSpec configures the remote storage backends of the cluster.
+// A provider that is set here, even as an empty block, is enabled in the AIS config.
+type BackendSpec struct {
+	// +optional
+	GCP *GCPBackendSpec `json:"gcp,omitempty"`
+	// +optional
+	AWS *AWSBackendSpec `json:"aws,omitempty"`
+	// +optional
+	OCI *OCIBackendSpec `json:"oci,omitempty"`
+}
+
+// GCPBackendSpec configures the GCP backend.
+type GCPBackendSpec struct {
+	// SecretName names a Secret containing the GCP credentials file in the key "gcp.json".
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	SecretName *string `json:"secretName,omitempty"`
+}
+
+// AWSBackendSpec configures the AWS backend.
+type AWSBackendSpec struct {
+	// SecretName names a Secret containing the AWS config and credentials in the keys "config" and "credentials".
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	SecretName *string `json:"secretName,omitempty"`
+}
+
+// OCIBackendSpec configures the OCI backend.
+type OCIBackendSpec struct {
+	// SecretName names a Secret containing the OCI config and credentials.
+	// +kubebuilder:validation:MinLength=1
+	// +optional
+	SecretName *string `json:"secretName,omitempty"`
+}
+
 // AIStoreSpec defines the desired state of AIStore
 // +kubebuilder:validation:XValidation:rule="(has(self.targetSpec.size) && has(self.proxySpec.size)) || has(self.size)",message="Invalid cluster size, it is either not specified or value is not valid"
 // +kubebuilder:validation:XValidation:rule="!has(self.cleanupData) || !self.cleanupData || (has(self.cleanupMetadata) && self.cleanupMetadata)",message="cleanupData requires cleanupMetadata to be enabled"
+// +kubebuilder:validation:XValidation:rule="!(has(self.gcpSecretName) && has(self.backend) && has(self.backend.gcp) && has(self.backend.gcp.secretName))",message="gcpSecretName cannot be set together with backend.gcp.secretName"
+// +kubebuilder:validation:XValidation:rule="!(has(self.awsSecretName) && has(self.backend) && has(self.backend.aws) && has(self.backend.aws.secretName))",message="awsSecretName cannot be set together with backend.aws.secretName"
+// +kubebuilder:validation:XValidation:rule="!(has(self.ociSecretName) && has(self.backend) && has(self.backend.oci) && has(self.backend.oci.secretName))",message="ociSecretName cannot be set together with backend.oci.secretName"
 type AIStoreSpec struct {
 	// Size of the cluster i.e. number of proxies and number of targets.
 	// This can be changed by specifying size in either `proxySpec` or `targetSpec`.
@@ -430,15 +468,19 @@ type AIStoreSpec struct {
 	// +optional
 	CleanupData *bool `json:"cleanupData,omitempty"`
 
-	// Secret name containing GCP config and credentials
+	// Backend configures the remote storage backends of the cluster.
+	// +optional
+	Backend *BackendSpec `json:"backend,omitempty"`
+
+	// Deprecated: use backend.gcp.secretName.
 	// +optional
 	GCPSecretName *string `json:"gcpSecretName,omitempty"`
 
-	// Secret name containing AWS config and credentials
+	// Deprecated: use backend.aws.secretName.
 	// +optional
 	AWSSecretName *string `json:"awsSecretName,omitempty"`
 
-	// Secret name containing OCI config and credentials
+	// Deprecated: use backend.oci.secretName.
 	// +optional
 	OCISecretName *string `json:"ociSecretName,omitempty"`
 
@@ -1243,16 +1285,91 @@ func (ais *AIStore) AdminClientName() string {
 	return ais.Name + "-client"
 }
 
+func (b *BackendSpec) GCPSecretName() *string {
+	if b == nil || b.GCP == nil {
+		return nil
+	}
+	return b.GCP.SecretName
+}
+
+func (b *BackendSpec) AWSSecretName() *string {
+	if b == nil || b.AWS == nil {
+		return nil
+	}
+	return b.AWS.SecretName
+}
+
+func (b *BackendSpec) OCISecretName() *string {
+	if b == nil || b.OCI == nil {
+		return nil
+	}
+	return b.OCI.SecretName
+}
+
+// GCPSecret returns the GCP credentials Secret name, or nil if unset.
+func (s *AIStoreSpec) GCPSecret() *string {
+	if name := s.Backend.GCPSecretName(); name != nil {
+		return name
+	}
+	return s.GCPSecretName
+}
+
+// AWSSecret returns the AWS credentials Secret name, or nil if unset.
+func (s *AIStoreSpec) AWSSecret() *string {
+	if name := s.Backend.AWSSecretName(); name != nil {
+		return name
+	}
+	return s.AWSSecretName
+}
+
+// OCISecret returns the OCI credentials Secret name, or nil if unset.
+func (s *AIStoreSpec) OCISecret() *string {
+	if name := s.Backend.OCISecretName(); name != nil {
+		return name
+	}
+	return s.OCISecretName
+}
+
+// DeprecatedBackendMessages returns a message for each deprecated backend Secret option set.
+func (s *AIStoreSpec) DeprecatedBackendMessages() []string {
+	var msgs []string
+	for _, b := range []struct {
+		provider   string
+		deprecated *string
+	}{
+		{"gcp", s.GCPSecretName},
+		{"aws", s.AWSSecretName},
+		{"oci", s.OCISecretName},
+	} {
+		if b.deprecated != nil {
+			msgs = append(msgs, fmt.Sprintf("spec.%sSecretName is deprecated, use spec.backend.%s.secretName", b.provider, b.provider))
+		}
+	}
+	return msgs
+}
+
 func (s *AIStoreSpec) hasAWSBackend() bool {
-	return s.AWSSecretName != nil || s.isProviderInConf(aisapc.AWS)
+	return s.AWSSecret() != nil || (s.Backend != nil && s.Backend.AWS != nil) || s.isProviderInConf(aisapc.AWS)
 }
 
 func (s *AIStoreSpec) HasGCPBackend() bool {
-	return s.GCPSecretName != nil || s.isProviderInConf(aisapc.GCP)
+	return s.GCPSecret() != nil || (s.Backend != nil && s.Backend.GCP != nil) || s.isProviderInConf(aisapc.GCP)
+}
+
+// UsesGCPCredentialsFile reports whether the operator points GOOGLE_APPLICATION_CREDENTIALS at the
+// credentials file location. An empty spec.backend.gcp leaves the variable unset.
+func (s *AIStoreSpec) UsesGCPCredentialsFile() bool {
+	return s.GCPSecret() != nil || s.isProviderInConf(aisapc.GCP)
+}
+
+// UsesOCIConfigFile reports whether the operator points OCI_CLI_CONFIG_FILE at the config file
+// location. An empty spec.backend.oci leaves the variable unset.
+func (s *AIStoreSpec) UsesOCIConfigFile() bool {
+	return s.OCISecret() != nil || s.isProviderInConf(aisapc.OCI)
 }
 
 func (s *AIStoreSpec) HasOCIBackend() bool {
-	return s.OCISecretName != nil || s.isProviderInConf(aisapc.OCI)
+	return s.OCISecret() != nil || (s.Backend != nil && s.Backend.OCI != nil) || s.isProviderInConf(aisapc.OCI)
 }
 
 func (s *AIStoreSpec) hasAzureBackend() bool {

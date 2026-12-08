@@ -224,15 +224,18 @@ func userSecretRefs(ais *aisv1.AIStore) []secretRef {
 // namedSecretRefs lists the Secrets that a spec field names directly.
 func namedSecretRefs(ais *aisv1.AIStore) []secretRef {
 	specPath := field.NewPath("spec")
-	refs := make([]secretRef, 0, 8+len(ais.Spec.ImagePullSecrets))
+	refs := make([]secretRef, 0, 11+len(ais.Spec.ImagePullSecrets))
 	add := func(path *field.Path, name *string) {
 		if name != nil {
 			refs = append(refs, secretRef{path: path, name: *name})
 		}
 	}
-	add(specPath.Child("gcpSecretName"), ais.Spec.GCPSecretName)
-	add(specPath.Child("awsSecretName"), ais.Spec.AWSSecretName)
-	add(specPath.Child("ociSecretName"), ais.Spec.OCISecretName)
+	add(specPath.Child("backend", "gcp", "secretName"), ais.Spec.Backend.GCPSecretName())
+	add(specPath.Child("backend", "aws", "secretName"), ais.Spec.Backend.AWSSecretName())
+	add(specPath.Child("backend", "oci", "secretName"), ais.Spec.Backend.OCISecretName())
+	add(specPath.Child("gcpSecretName"), ais.Spec.GCPSecretName) //nolint:staticcheck // deprecated option still applies
+	add(specPath.Child("awsSecretName"), ais.Spec.AWSSecretName) //nolint:staticcheck // deprecated option still applies
+	add(specPath.Child("ociSecretName"), ais.Spec.OCISecretName) //nolint:staticcheck // deprecated option still applies
 	add(specPath.Child("tracingTokenSecretName"), ais.Spec.TracingTokenSecretName)
 	add(specPath.Child("nodeJoin", "secretName"), ais.Spec.NodeJoinSecretName())
 	add(specPath.Child("authNSecretName"), ais.Spec.AuthNSecretName)

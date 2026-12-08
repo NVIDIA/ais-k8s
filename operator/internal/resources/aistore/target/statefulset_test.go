@@ -7,6 +7,7 @@ package target
 import (
 	"fmt"
 	"path"
+	"path/filepath"
 	"slices"
 
 	"github.com/NVIDIA/aistore/api/apc"
@@ -324,3 +325,76 @@ var _ = Describe("Target NewInitContainerEnv", Label("short"), func() {
 		))
 	})
 })
+
+var _ = DescribeTable("Target NewAISContainerEnv cloud credentials", Label("short"),
+	func(spec aisv1.AIStoreSpec, wantGCP, wantOCI bool) {
+		env := NewAISContainerEnv(&aisv1.AIStore{Spec: spec})
+		for _, tt := range []struct {
+			want bool
+			env  v1.EnvVar
+		}{
+			{wantGCP, cmn.EnvFromValue(cmn.EnvGoogleCreds, filepath.Join(DefaultGCPDir, DefaultGCPConfig))},
+			{wantOCI, cmn.EnvFromValue(cmn.EnvOCIConfig, filepath.Join(DefaultOCIDir, DefaultOCIConfig))},
+		} {
+			if tt.want {
+				Expect(env).To(ContainElement(tt.env))
+			} else {
+				Expect(env).NotTo(ContainElement(HaveField("Name", tt.env.Name)))
+			}
+		}
+	},
+	Entry("without a backend", aisv1.AIStoreSpec{}, false, false),
+	Entry("with the deprecated secret names", aisv1.AIStoreSpec{
+		GCPSecretName: apc.Ptr("gcp-creds"), OCISecretName: apc.Ptr("oci-creds"),
+	}, true, true),
+	Entry("with backend secret names", aisv1.AIStoreSpec{Backend: &aisv1.BackendSpec{
+		GCP: &aisv1.GCPBackendSpec{SecretName: apc.Ptr("gcp-creds")},
+		OCI: &aisv1.OCIBackendSpec{SecretName: apc.Ptr("oci-creds")},
+	}}, true, true),
+	Entry("with empty backend blocks", aisv1.AIStoreSpec{Backend: &aisv1.BackendSpec{
+		GCP: &aisv1.GCPBackendSpec{}, OCI: &aisv1.OCIBackendSpec{},
+	}}, false, false),
+	Entry("with the providers in configToUpdate.backend", aisv1.AIStoreSpec{
+		ConfigToUpdate: &aisv1.ConfigToUpdate{Backend: &map[string]aisv1.Empty{apc.GCP: {}, apc.OCI: {}}},
+	}, true, true),
+)
+
+var _ = DescribeTable("Target cloud Secret volumes and mounts", Label("short"),
+	func(spec aisv1.AIStoreSpec, wantMounts map[string]string) {
+		spec.Size = apc.Ptr(int32(1))
+		spec.StateStorage = &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}
+		ss := NewTargetSS(&aisv1.AIStore{
+			ObjectMeta: metav1.ObjectMeta{Name: "test-ais", Namespace: "test-namespace"},
+			Spec:       spec,
+		}, 1)
+		podSpec := ss.Spec.Template.Spec
+
+		// Maps each Secret volume to the Secret it names, then each Secret to its mount path.
+		secretOfVolume := map[string]string{}
+		for _, vol := range podSpec.Volumes {
+			if vol.Secret != nil {
+				secretOfVolume[vol.Name] = vol.Secret.SecretName
+			}
+		}
+		gotMounts := map[string]string{}
+		for _, mount := range podSpec.Containers[0].VolumeMounts {
+			if secret, ok := secretOfVolume[mount.Name]; ok {
+				gotMounts[secret] = mount.MountPath
+			}
+		}
+		Expect(gotMounts).To(Equal(wantMounts))
+		Expect(secretOfVolume).To(HaveLen(len(wantMounts)))
+	},
+	Entry("without a backend", aisv1.AIStoreSpec{}, map[string]string{}),
+	Entry("with an empty backend block", aisv1.AIStoreSpec{
+		Backend: &aisv1.BackendSpec{GCP: &aisv1.GCPBackendSpec{}},
+	}, map[string]string{}),
+	Entry("with the deprecated secret names", aisv1.AIStoreSpec{
+		GCPSecretName: apc.Ptr("gcp-old"), AWSSecretName: apc.Ptr("aws-old"), OCISecretName: apc.Ptr("oci-old"),
+	}, map[string]string{"gcp-old": DefaultGCPDir, "aws-old": DefaultAWSDir, "oci-old": DefaultOCIDir}),
+	Entry("with backend secret names", aisv1.AIStoreSpec{Backend: &aisv1.BackendSpec{
+		GCP: &aisv1.GCPBackendSpec{SecretName: apc.Ptr("gcp-new")},
+		AWS: &aisv1.AWSBackendSpec{SecretName: apc.Ptr("aws-new")},
+		OCI: &aisv1.OCIBackendSpec{SecretName: apc.Ptr("oci-new")},
+	}}, map[string]string{"gcp-new": DefaultGCPDir, "aws-new": DefaultAWSDir, "oci-new": DefaultOCIDir}),
+)

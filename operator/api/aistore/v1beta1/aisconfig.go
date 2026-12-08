@@ -417,14 +417,14 @@ func (c *ConfigToUpdate) ConfigureBackend(spec *AIStoreSpec) {
 		c.Backend = &m
 	}
 	backend := *c.Backend
-	// If we have secrets with missing config entries, add them
-	if spec.AWSSecretName != nil {
+	// Enable the backends the spec declares but the config omits
+	if spec.hasAWSBackend() {
 		backend[aisapc.AWS] = Empty{}
 	}
-	if spec.GCPSecretName != nil {
+	if spec.HasGCPBackend() {
 		backend[aisapc.GCP] = Empty{}
 	}
-	if spec.OCISecretName != nil {
+	if spec.HasOCIBackend() {
 		backend[aisapc.OCI] = Empty{}
 	}
 	if spec.HasAzureConfig() {
