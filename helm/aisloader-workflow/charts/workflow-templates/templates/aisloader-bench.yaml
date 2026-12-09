@@ -8,6 +8,7 @@ metadata:
 spec:
   serviceAccountName: {{ .Values.serviceAccountName }}
   entrypoint: main
+  onExit: on-exit
   {{- with .Values.ttlStrategy }}
   ttlStrategy:
     {{- toYaml . | nindent 4 }}
@@ -44,6 +45,15 @@ spec:
         - - name: require-bucket
             template: require-bucket
             when: "{{ "{{=let bck = jsonpath(steps.validate.outputs.result, '$.bucket'); bck == '' || bck endsWith '<random>'}}" }}"
+        - - name: ensure-bucket
+            template: ensure-bucket
+            when: "{{ "{{=fromJSON(steps.validate.outputs.result).runtime.bckExists == false}}" }}"
+            arguments:
+              parameters:
+                - name: bucket
+                  value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.bucket')}}" }}"
+                - name: cleanup
+                  value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.cleanup')}}" }}"
         - - name: list
             template: list
             when: "{{ "{{=workflow.parameters.listOut != ''}}" }}"
@@ -67,6 +77,9 @@ spec:
                   value: "{{ "{{item}}" }}"
                 - name: fileListObj
                   value: "{{ "{{=sprig.default(fromJSON(steps.validate.outputs.result)['filelist-obj'], workflow.parameters.listOut)}}" }}"
+                - name: cleanup
+                  # Let on-exit handle cleanup for workflow-created buckets.
+                  value: "{{ "{{=let cfg = fromJSON(steps.validate.outputs.result); cfg.runtime.bckExists == false ? false : cfg.cleanup}}" }}"
 
     - name: validate
       inputs:
@@ -96,6 +109,34 @@ spec:
         command: [sh, -c]
         args: ["echo 'set bucket in config to a named bucket' > /dev/termination-log; exit 1"]
 
+    - name: ensure-bucket
+      inputs:
+        parameters:
+          - name: bucket
+          - name: cleanup
+      steps:
+        - - name: create
+            template: create-bucket
+            arguments:
+              parameters:
+                - name: bucket
+                  value: "{{ "{{inputs.parameters.bucket}}" }}"
+      outputs:
+        parameters:
+          - name: cleanupBck
+            globalName: cleanupBck
+            valueFrom:
+              expression: "inputs.parameters.cleanup == 'true' ? inputs.parameters.bucket : ''"
+
+    - name: create-bucket
+      inputs:
+        parameters:
+          - name: bucket
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [ais, create]
+        args: ["{{ "{{inputs.parameters.bucket}}" }}"]
+
     - name: list
       inputs:
         artifacts:
@@ -117,9 +158,9 @@ spec:
         command: [ais, evict]
         args:
           - "{{ "{{inputs.parameters.bucket}}" }}"
-          - "--prefix={{ "{{inputs.parameters.prefix}}" }}"
-          - "--keep-md"
-          - "--wait"
+          - "-prefix={{ "{{inputs.parameters.prefix}}" }}"
+          - "-keep-md"
+          - "-wait"
 
     - name: run-aisloader
       metadata:
@@ -129,6 +170,7 @@ spec:
         parameters:
           - name: id
           - name: fileListObj
+          - name: cleanup
         artifacts:
           {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
       {{- with .Values.benchmark.affinity }}
@@ -142,5 +184,25 @@ spec:
           - "-config=/etc/aisloader/config.yaml"
           - "-loaderid={{ "{{inputs.parameters.id}}" }}"
           - "-filelist-obj={{ "{{inputs.parameters.fileListObj}}" }}"
+          - "-cleanup={{ "{{inputs.parameters.cleanup}}" }}"
           - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/stats-{{ "{{inputs.parameters.id}}" }}.json"
           - "-json"
+
+    - name: on-exit
+      steps:
+        - - name: destroy-bucket
+            template: destroy-bucket
+            when: "{{ "{{=!sprig.empty(workflow?.outputs?.parameters?.cleanupBck)}}" }}"
+            arguments:
+              parameters:
+                - name: bucket
+                  value: "{{ "{{workflow.outputs.parameters.cleanupBck}}" }}"
+
+    - name: destroy-bucket
+      inputs:
+        parameters:
+          - name: bucket
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        command: [ais, rmb]
+        args: ["{{ "{{inputs.parameters.bucket}}" }}", "-y"]

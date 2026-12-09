@@ -82,6 +82,16 @@ $ argo -n argo submit --from workflowtemplate/aisloader-bench \
     -p config="$(cat conf.yaml)" -p statsPrefix=ais://stats/run-1 --wait
 ```
 
+Do not use `argo retry` for a failed benchmark.
+If the workflow created the bucket with `cleanup: true`, `on-exit` destroys it when the run fails.
+Retrying skips `ensure-bucket` and retains the saved cleanup bucket name, so retried steps can run against a deleted bucket or delete a new bucket created with that name after cleanup.
+
+Resubmit the workflow instead to start a fresh run that checks whether the bucket exists and recreates it if needed:
+
+```bash
+$ argo -n argo resubmit <workflow-name>
+```
+
 ## Parameters
 
 | Parameter     | Default  | Description                                                                   |
@@ -95,6 +105,14 @@ $ argo -n argo submit --from workflowtemplate/aisloader-bench \
 
 On each submission, `aisloader-bench` runs `aisloader -dry-run` to validate the parameters in `config`.
 The `require-bucket` step requires `config` to specify a named bucket.
+
+The `ensure-bucket` step creates the bucket if it doesn't exist in the local or remote AIS cluster.
+Cloud buckets must already exist.
+
+If the workflow creates the bucket and `cleanup: true` is set, the loaders will not perform cleanup. 
+The workflow will destroy the bucket on exit even if a later step fails.
+Otherwise, each loader uses `cleanup` from the config.
+Store `listOut` and the stats objects in another bucket so bucket destruction does not delete them.
 
 ### List
 
