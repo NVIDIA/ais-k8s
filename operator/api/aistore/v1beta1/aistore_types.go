@@ -450,6 +450,7 @@ type AIStoreSpec struct {
 	// When enabled, the operator will gracefully shut down the AIS cluster and scale cluster size to 0
 	// No data or configuration will be deleted
 	// Scaling the StatefulSets to 0 applies pvcRetentionPolicy.whenScaled
+	// The operator rejects other spec changes, except cleanupMetadata and cleanupData, until the cluster resumes
 	// +optional
 	ShutdownCluster *bool `json:"shutdownCluster,omitempty"`
 

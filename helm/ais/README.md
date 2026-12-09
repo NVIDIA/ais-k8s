@@ -86,6 +86,7 @@ See [Target Scale-Down](../../docs/scaling.md#target-scale-down) for each mode a
 For a temporary stop, set `shutdownCluster: true` and sync. This requires `stateStorage.pvc`.
 The operator scales the cluster to zero and leaves data and configuration intact.
 Set it back to `false` and sync to bring the cluster back.
+Until the cluster resumes, the operator rejects changes to other values, except the cleanup options.
 
 For permanent removal, set the cleanup options for the outcome you want, sync, then [uninstall](#running-the-deployment):
 

@@ -4,6 +4,7 @@ This document covers redeploying an AIStore cluster through the Kubernetes opera
 
 For a temporary stop where the same deployment will be restarted without deleting Kubernetes resources, use `shutdownCluster` instead, which requires `stateStorage.pvc`.
 When `shutdownCluster` is enabled, the operator gracefully shuts down AIS and scales the cluster to zero without deleting data or configuration.
+Until the cluster resumes, the operator rejects other spec changes, except `cleanupMetadata` and `cleanupData`.
 
 > **Note:** If `pvcRetentionPolicy.whenScaled` is `Delete`, shutdown deletes the PVCs of every scaled-down pod, including target data.
 

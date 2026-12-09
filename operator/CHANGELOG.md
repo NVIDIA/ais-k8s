@@ -31,6 +31,7 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
     - Existing pods roll once to drop the env var.
     - See [Host Path Data Mounts](README.md#host-path-data-mounts) for details.
 - Scale the proxy and target `StatefulSet` up together when a cluster resumes from `spec.shutdownCluster`. A shutdown canceled while in progress now completes before the cluster resumes.
+- Admission rejects `AIStore` spec changes other than `spec.shutdownCluster` and the cleanup options until a shut-down cluster resumes.
 
 #### AIStoreAuth
 

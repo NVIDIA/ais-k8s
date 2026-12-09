@@ -74,6 +74,10 @@ func (aisw *AIStoreWebhook) ValidateUpdate(ctx context.Context, prev, ais *aisv1
 	if err := validatePodDerivedNodeIDsValue(ais); err != nil {
 		return nil, err
 	}
+	// Runs first because the proxy and target update checks modify prev.
+	if err := validateShutdownUpdate(prev, ais); err != nil {
+		return nil, err
+	}
 	warnings, err := aisw.validateSpec(ctx, prev, ais)
 	if err != nil {
 		return warnings, err
@@ -433,9 +437,9 @@ func allowExternalDNSUpdates(prev, spec *aisv1.ExternalDNSSpec) *aisv1.ExternalD
 	return &dns
 }
 
-// allowProxyPortUpdates copies proxy port fields whose port number is unchanged once defaults are
+// syncProxyPortUpdates copies proxy port fields whose port number is unchanged once defaults are
 // applied, so an existing cluster can drop port fields that already match the defaults.
-func allowProxyPortUpdates(prev, ais *aisv1.AIStore) {
+func syncProxyPortUpdates(prev, ais *aisv1.AIStore) {
 	prevSpec, spec := &prev.Spec.ProxySpec.ServiceSpec, &ais.Spec.ProxySpec.ServiceSpec
 	if samePort(prev.ProxyPublicPort(), ais.ProxyPublicPort()) {
 		prevSpec.PublicPort = spec.PublicPort
@@ -448,9 +452,9 @@ func allowProxyPortUpdates(prev, ais *aisv1.AIStore) {
 	}
 }
 
-// allowTargetPortUpdates copies target port fields whose port number is unchanged once defaults are
+// syncTargetPortUpdates copies target port fields whose port number is unchanged once defaults are
 // applied, so an existing cluster can drop port fields that already match the defaults.
-func allowTargetPortUpdates(prev, ais *aisv1.AIStore) {
+func syncTargetPortUpdates(prev, ais *aisv1.AIStore) {
 	prevSpec, spec := &prev.Spec.TargetSpec.ServiceSpec, &ais.Spec.TargetSpec.ServiceSpec
 	if samePort(prev.TargetPublicPort(), ais.TargetPublicPort()) {
 		prevSpec.PublicPort = spec.PublicPort
@@ -465,6 +469,27 @@ func allowTargetPortUpdates(prev, ais *aisv1.AIStore) {
 
 func samePort(a, b intstr.IntOrString) bool {
 	return a.IntValue() == b.IntValue()
+}
+
+// syncEffectiveStateStorage copies the state storage options from ais onto prev when both specs
+// configure the same storage, so a deprecated option can move to spec.stateStorage.
+func syncEffectiveStateStorage(prev, ais *aisv1.AIStore) {
+	prevSpec, spec := &prev.Spec, &ais.Spec
+	if !equality.Semantic.DeepEqual(prevSpec.StateStoragePVCStorageClass(), spec.StateStoragePVCStorageClass()) ||
+		!equality.Semantic.DeepEqual(prevSpec.StateStorageHostPathPrefix(), spec.StateStorageHostPathPrefix()) ||
+		prevSpec.UsesStateEmptyDir() != spec.UsesStateEmptyDir() {
+		return
+	}
+	//nolint:staticcheck // moving the deprecated options must be allowed
+	prevSpec.StateStorage, prevSpec.StateStorageClass, prevSpec.HostpathPrefix = spec.StateStorage, spec.StateStorageClass, spec.HostpathPrefix
+}
+
+// syncEffectiveSpec copies fields from ais onto prev when the change leaves the effective spec
+// unchanged, so a comparison of prev and ais reports only changes in effect.
+func syncEffectiveSpec(prev, ais *aisv1.AIStore) {
+	syncProxyPortUpdates(prev, ais)
+	syncTargetPortUpdates(prev, ais)
+	syncEffectiveStateStorage(prev, ais)
 }
 
 // validateProxyServiceOwnership rejects enabling external access over a non-owned Service.
@@ -493,7 +518,7 @@ func validateProxyUpdate(prev, ais *aisv1.AIStore) error {
 	if prev.Spec.ProxySpec.ExternalAccess == nil {
 		prev.Spec.ProxySpec.ExternalAccess = ais.Spec.ProxySpec.ExternalAccess
 	}
-	allowProxyPortUpdates(prev, ais)
+	syncEffectiveSpec(prev, ais)
 	if !equality.Semantic.DeepEqual(ais.Spec.ProxySpec, prev.Spec.ProxySpec) {
 		diff := deep.Equal(ais.Spec.ProxySpec, prev.Spec.ProxySpec)
 		webhooklog.Info(fmt.Sprintf("Differences found in proxy spec: [%s]", strings.Join(diff, ", ")))
@@ -504,7 +529,7 @@ func validateProxyUpdate(prev, ais *aisv1.AIStore) error {
 
 func validateTargetUpdate(prev, ais *aisv1.AIStore) error {
 	allowDaemonSpecUpdates(&prev.Spec.TargetSpec.DaemonSpec, &ais.Spec.TargetSpec.DaemonSpec)
-	allowTargetPortUpdates(prev, ais)
+	syncEffectiveSpec(prev, ais)
 	prev.Spec.TargetSpec.PodDisruptionBudget = ais.Spec.TargetSpec.PodDisruptionBudget
 	prev.Spec.TargetSpec.ScaleDownMode = ais.Spec.TargetSpec.ScaleDownMode
 	if !equality.Semantic.DeepEqual(ais.Spec.TargetSpec, prev.Spec.TargetSpec) {
@@ -643,6 +668,29 @@ func validateStateStorageUpdate(prev, ais *aisv1.AIStore) error {
 		return errCannotUpdateSpec("stateStorage.pvc.storageClass")
 	}
 	return nil
+}
+
+// validateShutdownUpdate rejects spec changes other than shutdownCluster and the cleanup options
+// while the cluster is shut down or shutting down.
+func validateShutdownUpdate(prev, ais *aisv1.AIStore) error {
+	if !prev.ShouldBeShutdown() && !ais.ShouldBeShutdown() &&
+		!prev.HasState(aisv1.ClusterShuttingDown) && !prev.HasState(aisv1.ClusterShutdown) {
+		return nil
+	}
+	// Changes made now apply only on resume, which scales up without the normal scale-down.
+	prevCopy, newCopy := prev.DeepCopy(), ais.DeepCopy()
+	syncEffectiveSpec(prevCopy, newCopy)
+	prevSpec, newSpec := &prevCopy.Spec, &newCopy.Spec
+	for _, spec := range []*aisv1.AIStoreSpec{prevSpec, newSpec} {
+		spec.ShutdownCluster, spec.CleanupMetadata, spec.CleanupData = nil, nil, nil
+	}
+	if equality.Semantic.DeepEqual(prevSpec, newSpec) {
+		return nil
+	}
+	diff := deep.Equal(newSpec, prevSpec)
+	return fmt.Errorf("only shutdownCluster, cleanupMetadata, and cleanupData can change while shutdownCluster is true "+
+		"or the cluster is shutting down or shut down; set shutdownCluster to false in its own update and wait for the cluster to resume before other changes, "+
+		"diff: [%s]", strings.Join(diff, ", "))
 }
 
 func validatePodDerivedNodeIDsValue(ais *aisv1.AIStore) error {

@@ -562,6 +562,125 @@ func TestValidateTargetUpdateExternalDNS(t *testing.T) {
 	}
 }
 
+func TestValidateShutdownUpdate(t *testing.T) {
+	newAIS := func(shutdown bool, state aisv1.ClusterState, size int32) *aisv1.AIStore {
+		return &aisv1.AIStore{
+			Spec: aisv1.AIStoreSpec{
+				ShutdownCluster: aisapc.Ptr(shutdown),
+				Size:            aisapc.Ptr(size),
+				StateStorage:    &aisv1.StateStorage{PVC: &aisv1.StatePVCConfig{StorageClass: "my-sc"}},
+			},
+			Status: aisv1.AIStoreStatus{State: state},
+		}
+	}
+	shutdown := func(mutate func(*aisv1.AIStore)) *aisv1.AIStore {
+		ais := newAIS(true, aisv1.ClusterShutdown, 3)
+		mutate(ais)
+		return ais
+	}
+	proxyPort := func(port int32) func(*aisv1.AIStore) {
+		return func(ais *aisv1.AIStore) { ais.Spec.ProxySpec.PublicPort = aisapc.Ptr(intstr.FromInt32(port)) }
+	}
+	legacyClass := func(class string) func(*aisv1.AIStore) {
+		return func(ais *aisv1.AIStore) {
+			ais.Spec.StateStorage, ais.Spec.StateStorageClass = nil, aisapc.Ptr(class)
+		}
+	}
+	pvcClass := func(class string) func(*aisv1.AIStore) {
+		return func(ais *aisv1.AIStore) {
+			ais.Spec.StateStorage = &aisv1.StateStorage{PVC: &aisv1.StatePVCConfig{StorageClass: class}}
+		}
+	}
+
+	tests := []struct {
+		name    string
+		prev    *aisv1.AIStore
+		ais     *aisv1.AIStore
+		wantErr bool
+	}{
+		{
+			name: "a spec change on a running cluster is allowed",
+			prev: newAIS(false, aisv1.ClusterReady, 3),
+			ais:  newAIS(false, aisv1.ClusterReady, 2),
+		},
+		{
+			name: "starting a shutdown is allowed",
+			prev: newAIS(false, aisv1.ClusterReady, 3),
+			ais:  newAIS(true, aisv1.ClusterReady, 3),
+		},
+		{
+			name:    "starting a shutdown with another spec change is rejected",
+			prev:    newAIS(false, aisv1.ClusterReady, 3),
+			ais:     newAIS(true, aisv1.ClusterReady, 2),
+			wantErr: true,
+		},
+		{
+			name:    "a spec change while shut down is rejected",
+			prev:    newAIS(true, aisv1.ClusterShutdown, 3),
+			ais:     newAIS(true, aisv1.ClusterShutdown, 2),
+			wantErr: true,
+		},
+		{
+			name: "resuming is allowed",
+			prev: newAIS(true, aisv1.ClusterShutdown, 3),
+			ais:  newAIS(false, aisv1.ClusterShutdown, 3),
+		},
+		{
+			name:    "resuming with another spec change is rejected",
+			prev:    newAIS(true, aisv1.ClusterShutdown, 3),
+			ais:     newAIS(false, aisv1.ClusterShutdown, 2),
+			wantErr: true,
+		},
+		{
+			name:    "a spec change after a canceled shutdown is rejected until the cluster resumes",
+			prev:    newAIS(false, aisv1.ClusterShuttingDown, 3),
+			ais:     newAIS(false, aisv1.ClusterShuttingDown, 2),
+			wantErr: true,
+		},
+		{
+			name: "setting the cleanup options while shut down is allowed",
+			prev: shutdown(func(*aisv1.AIStore) {}),
+			ais: shutdown(func(ais *aisv1.AIStore) {
+				ais.Spec.CleanupMetadata, ais.Spec.CleanupData = aisapc.Ptr(true), aisapc.Ptr(true)
+			}),
+		},
+		{
+			name: "dropping a port that matches the default while shut down is allowed",
+			prev: shutdown(proxyPort(aisv1.DefaultProxyPublicPort)),
+			ais:  shutdown(func(*aisv1.AIStore) {}),
+		},
+		{
+			name:    "changing a port while shut down is rejected",
+			prev:    shutdown(proxyPort(aisv1.DefaultProxyPublicPort)),
+			ais:     shutdown(proxyPort(51099)),
+			wantErr: true,
+		},
+		{
+			name: "moving the deprecated state storage class to stateStorage while shut down is allowed",
+			prev: shutdown(legacyClass("my-sc")),
+			ais:  shutdown(pvcClass("my-sc")),
+		},
+		{
+			name:    "changing the state storage class while shut down is rejected",
+			prev:    shutdown(legacyClass("my-sc")),
+			ais:     shutdown(pvcClass("other-sc")),
+			wantErr: true,
+		},
+	}
+	webhook, _ := newSARWebhook(t, true, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "my-sc"}})
+	for _, tt := range tests {
+		t.Run(tt.name, func(subT *testing.T) {
+			g := NewWithT(subT)
+			_, err := webhook.ValidateUpdate(context.Background(), tt.prev, tt.ais)
+			if tt.wantErr {
+				g.Expect(err).To(MatchError(ContainSubstring("can change while shutdownCluster is true")))
+			} else {
+				g.Expect(err).ToNot(HaveOccurred())
+			}
+		})
+	}
+}
+
 func TestValidateStateStorageUpdate(t *testing.T) {
 	legacyClass := func(class string) *aisv1.AIStore {
 		return &aisv1.AIStore{Spec: aisv1.AIStoreSpec{StateStorageClass: aisapc.Ptr(class)}}
