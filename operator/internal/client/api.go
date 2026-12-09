@@ -14,6 +14,7 @@ import (
 
 	authv1alpha1 "github.com/ais-operator/api/aisauth/v1alpha1"
 	aisv1 "github.com/ais-operator/api/aistore/v1beta1"
+	certres "github.com/ais-operator/internal/resources/certificates"
 	"github.com/ais-operator/internal/resources/ownerref"
 	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	cmapiv1ac "github.com/cert-manager/cert-manager/pkg/client/applyconfigurations/certmanager/v1"
@@ -279,7 +280,22 @@ func (c *K8sClient) ApplyPDB(ctx context.Context, pdb *policyv1ac.PodDisruptionB
 }
 
 func (c *K8sClient) ApplyCertificate(ctx context.Context, cert *cmapiv1ac.CertificateApplyConfiguration) error {
-	return c.applyOwned(ctx, &certmanagerv1.Certificate{}, cert, cert.ObjectMetaApplyConfiguration)
+	existing := &certmanagerv1.Certificate{}
+	key := types.NamespacedName{Name: *cert.Name, Namespace: *cert.Namespace}
+	rv, err := c.ownedResourceVersion(ctx, key, existing, declaredController(cert.OwnerReferences))
+	if err != nil {
+		return err
+	}
+	secretKey := types.NamespacedName{Name: *cert.Spec.SecretName, Namespace: key.Namespace}
+	secret := &corev1.Secret{}
+	err = c.client.Get(ctx, secretKey, secret)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return err
+	}
+	if err == nil && !certres.SecretMatchesCertificate(secret, existing) {
+		return fmt.Errorf("TLS Secret %s %w", secretKey, errNotOwned)
+	}
+	return c.applyAtVersion(ctx, cert, cert.ObjectMetaApplyConfiguration, rv)
 }
 
 // ApplyAuthProfile performs a Server-Side Apply of profile under the operator's field manager.

@@ -87,6 +87,16 @@ func (v *AIStoreAuthCustomValidator) validate(ctx context.Context, authn *authv1
 			allErrs = append(allErrs, fieldErr)
 		}
 	}
+	if authn.UseTLSCertificate() {
+		fieldErr, err := webhookcmn.ValidateCertificateSecret(ctx, v.Client, authn,
+			authnres.TLSCertificate(authn), authn.GetTLSSecretName(), specPath.Child("tls", "certificate"))
+		if err != nil {
+			return nil, err
+		}
+		if fieldErr != nil {
+			allErrs = append(allErrs, fieldErr)
+		}
+	}
 
 	if tls := authn.Spec.TLS; tls != nil && tls.CAConfigMapRef != nil {
 		if !authn.HasTLSEnabled() {

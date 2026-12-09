@@ -14,6 +14,7 @@ import (
 	authv1alpha1 "github.com/ais-operator/api/aisauth/v1alpha1"
 	aisv1 "github.com/ais-operator/api/aistore/v1beta1"
 	"github.com/ais-operator/internal/resources/aistore/cmn"
+	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	. "github.com/onsi/gomega"
 	admissionv1 "k8s.io/api/admission/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
@@ -715,6 +716,9 @@ func newSARWebhook(t *testing.T, allowed bool, objs ...client.Object) (*AIStoreW
 	if err := corev1.AddToScheme(scheme); err != nil {
 		t.Fatalf("failed to add core scheme: %v", err)
 	}
+	if err := certmanagerv1.AddToScheme(scheme); err != nil {
+		t.Fatal(err)
+	}
 	if err := storagev1.AddToScheme(scheme); err != nil {
 		t.Fatalf("failed to add storage scheme: %v", err)
 	}
@@ -1187,4 +1191,73 @@ func TestValidateRequiredAudiences(t *testing.T) {
 		g.Expect(apierrors.IsInvalid(err)).To(BeTrue())
 		g.Expect(err).To(MatchError(ContainSubstring("tenant/other")))
 	})
+}
+
+func TestAIStoreTLSSecretAdmission(t *testing.T) {
+	for _, public := range []bool{false, true} {
+		for _, tc := range []struct {
+			name                          string
+			update, csi, explicit, denied bool
+		}{
+			{name: "collision on create", denied: true},
+			{name: "collision on spec update", update: true, denied: true},
+			{name: "CSI mode", csi: true},
+			{name: "user-provided Secret", explicit: true},
+		} {
+			name := "cluster/" + tc.name
+			if public {
+				name = "public/" + tc.name
+			}
+			t.Run(name, func(t *testing.T) {
+				g := NewWithT(t)
+				ais := &aisv1.AIStore{
+					ObjectMeta: metav1.ObjectMeta{Name: "ais", Namespace: tenantNS, UID: "ais-uid"},
+					Spec: aisv1.AIStoreSpec{
+						Size: aisapc.Ptr[int32](1), NodeImage: "new-image",
+						StateStorage: &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}},
+						TLS:          &aisv1.TLSSpec{Certificate: &aisv1.TLSCertificateConfig{}},
+					},
+				}
+				config := ais.Spec.TLS.Certificate
+				path := "spec.tls.certificate"
+				secretName := ais.GetTLSSecretName()
+				if public {
+					ais.Spec.TLS = &aisv1.TLSSpec{SecretName: aisapc.Ptr("internal-tls"), Public: &aisv1.PublicTLSSpec{
+						Certificate: config, ServerName: "ais.example.com",
+					}}
+					path = "spec.tls.public.certificate"
+					secretName = ais.GetPublicTLSSecretName()
+				}
+				secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: tenantNS, Name: secretName}}
+				if tc.csi {
+					config.Mode = aisv1.TLSCertificateModeCSI
+				}
+				if tc.explicit {
+					if public {
+						ais.Spec.TLS.Public.Certificate = nil
+						ais.Spec.TLS.Public.SecretName = &secretName
+					} else {
+						ais.Spec.TLS.Certificate = nil
+						ais.Spec.TLS.SecretName = &secretName
+					}
+				}
+				webhook, _ := newSARWebhook(t, true, secret)
+				var err error
+				if tc.update {
+					previous := ais.DeepCopy()
+					previous.Spec.NodeImage = "old-image"
+					_, err = webhook.ValidateUpdate(admissionCtx(), previous, ais)
+				} else {
+					_, err = webhook.ValidateCreate(admissionCtx(), ais)
+				}
+				if tc.denied {
+					g.Expect(apierrors.IsInvalid(err)).To(BeTrue(), "%v", err)
+					g.Expect(err).To(MatchError(ContainSubstring(path)))
+					g.Expect(err).To(MatchError(ContainSubstring(secretName)))
+				} else {
+					g.Expect(err).NotTo(HaveOccurred())
+				}
+			})
+		}
+	}
 }

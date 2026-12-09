@@ -10,13 +10,19 @@ import (
 	"fmt"
 	"testing"
 
+	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	. "github.com/onsi/gomega"
 	admissionv1 "k8s.io/api/admission/v1"
 	authenticationv1 "k8s.io/api/authentication/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
@@ -143,6 +149,81 @@ func TestAuthorizeGet(t *testing.T) {
 					Name:      "creds",
 				},
 			}))
+		})
+	}
+}
+
+func TestValidateCertificateSecret(t *testing.T) {
+	for _, tc := range []struct {
+		name                                               string
+		prepare                                            func(*certmanagerv1.Certificate, *corev1.Secret)
+		noSecret, noCert, denied, readErr, failCertificate bool
+	}{
+		{name: "missing Secret", noSecret: true},
+		{name: "managed Secret"},
+		{name: "unowned Secret", denied: true, prepare: func(_ *certmanagerv1.Certificate, s *corev1.Secret) {
+			s.OwnerReferences = nil
+			s.Annotations = nil
+		}},
+		{name: "another CR owns Certificate", denied: true, prepare: func(c *certmanagerv1.Certificate, _ *corev1.Secret) { c.OwnerReferences[0].UID = "other-cr-uid" }},
+		{name: "annotation without Certificate", noCert: true, denied: true, prepare: func(_ *certmanagerv1.Certificate, s *corev1.Secret) { s.OwnerReferences = nil }},
+		{name: "Secret lookup error", readErr: true},
+		{name: "Certificate lookup error", readErr: true, failCertificate: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := NewWithT(t)
+			scheme := runtime.NewScheme()
+			g.Expect(corev1.AddToScheme(scheme)).To(Succeed())
+			g.Expect(certmanagerv1.AddToScheme(scheme)).To(Succeed())
+			owner := &metav1.PartialObjectMetadata{
+				TypeMeta:   metav1.TypeMeta{APIVersion: "ais.nvidia.com/v1beta1", Kind: "AIStore"},
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ais", Name: "ais", UID: "ais-uid"},
+			}
+			cert := &certmanagerv1.Certificate{
+				ObjectMeta: metav1.ObjectMeta{Namespace: "ais", Name: "ais-tls-cert", UID: "certificate-uid",
+					OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(owner, owner.GroupVersionKind())}},
+				Spec: certmanagerv1.CertificateSpec{SecretName: "ais-tls"},
+			}
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: "ais", Name: "ais-tls",
+				OwnerReferences: []metav1.OwnerReference{*metav1.NewControllerRef(cert, certmanagerv1.SchemeGroupVersion.WithKind("Certificate"))},
+				Annotations:     map[string]string{certmanagerv1.CertificateNameKey: cert.Name},
+			}}
+			if tc.prepare != nil {
+				tc.prepare(cert, secret)
+			}
+			var objects []client.Object
+			if !tc.noSecret {
+				objects = append(objects, secret)
+			}
+			if !tc.noCert {
+				objects = append(objects, cert)
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(objects...).WithInterceptorFuncs(interceptor.Funcs{
+				Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+					_, isCertificate := obj.(*certmanagerv1.Certificate)
+					if tc.readErr && isCertificate == tc.failCertificate {
+						return errors.New("lookup unavailable")
+					}
+					return c.Get(ctx, key, obj, opts...)
+				},
+			}).Build()
+			lookup := &certmanagerv1.Certificate{ObjectMeta: metav1.ObjectMeta{Namespace: cert.Namespace, Name: cert.Name}}
+			path := field.NewPath("spec", "tls", "certificate")
+			fieldErr, err := ValidateCertificateSecret(context.Background(), c, owner, lookup, secret.Name, path)
+			if tc.readErr {
+				g.Expect(fieldErr).To(BeNil())
+				g.Expect(apierrors.IsInternalError(err)).To(BeTrue())
+				g.Expect(err.Error()).To(ContainSubstring("lookup unavailable"))
+			} else {
+				g.Expect(err).NotTo(HaveOccurred())
+				if tc.denied {
+					g.Expect(fieldErr).NotTo(BeNil())
+					g.Expect(fieldErr.Type).To(Equal(field.ErrorTypeForbidden))
+					g.Expect(fieldErr.Field).To(Equal(path.String()))
+				} else {
+					g.Expect(fieldErr).To(BeNil())
+				}
+			}
 		})
 	}
 }

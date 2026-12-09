@@ -9,13 +9,38 @@ import (
 	"context"
 	"fmt"
 
+	certres "github.com/ais-operator/internal/resources/certificates"
+	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/validation/field"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
+
+// ValidateCertificateSecret checks for a collision at a managed Certificate's target Secret name.
+func ValidateCertificateSecret(ctx context.Context, c client.Reader, owner client.Object,
+	cert *certmanagerv1.Certificate, secretName string, path *field.Path,
+) (*field.Error, error) {
+	key := client.ObjectKey{Namespace: owner.GetNamespace(), Name: secretName}
+	secret := &corev1.Secret{}
+	if err := c.Get(ctx, key, secret); err != nil {
+		if apierrors.IsNotFound(err) {
+			return nil, nil
+		}
+		return nil, apierrors.NewInternalError(fmt.Errorf("checking TLS Secret %q: %w", key, err))
+	}
+	if err := c.Get(ctx, client.ObjectKeyFromObject(cert), cert); err != nil && !apierrors.IsNotFound(err) {
+		return nil, apierrors.NewInternalError(fmt.Errorf("checking Certificate %q: %w", cert.Name, err))
+	}
+	if !metav1.IsControlledBy(cert, owner) || !certres.SecretMatchesCertificate(secret, cert) {
+		return field.Forbidden(path, fmt.Sprintf("TLS Secret %q exists but does not belong to this resource's managed Certificate", key)), nil
+	}
+	return nil, nil
+}
 
 // AuthorizeGet verifies via SubjectAccessReview that the submitting user may get
 // the object described by attrs.

@@ -13,6 +13,7 @@ import (
 
 	aisapc "github.com/NVIDIA/aistore/api/apc"
 	authv1alpha1 "github.com/ais-operator/api/aisauth/v1alpha1"
+	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -41,6 +42,9 @@ func newValidator(allowed bool, existing ...string) *AIStoreAuthCustomValidator 
 func newValidatorWithObjects(allowed bool, objs ...client.Object) *AIStoreAuthCustomValidator {
 	scheme := runtime.NewScheme()
 	if err := corev1.AddToScheme(scheme); err != nil {
+		panic(err)
+	}
+	if err := certmanagerv1.AddToScheme(scheme); err != nil {
 		panic(err)
 	}
 	if err := authorizationv1.AddToScheme(scheme); err != nil {
@@ -417,5 +421,46 @@ func TestValidateUpdateAndDelete(t *testing.T) {
 
 	if _, err := v.ValidateDelete(ctx, authn); err != nil {
 		t.Errorf("expected delete to be a no-op, got %v", err)
+	}
+}
+
+func TestAIStoreAuthTLSSecretAdmission(t *testing.T) {
+	for _, tc := range []struct {
+		name                          string
+		update, csi, explicit, denied bool
+	}{
+		{name: "collision on create", denied: true},
+		{name: "collision on spec update", update: true, denied: true},
+		{name: "CSI mode", csi: true},
+		{name: "user-provided Secret", explicit: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			authn := newAuthN(nil, nil, nil)
+			authn.UID = "authn-uid"
+			authn.Spec.Deployment.Pod = &authv1alpha1.PodSpec{Annotations: map[string]string{"inject": "credentials"}}
+			authn.Spec.TLS = &authv1alpha1.TLSSpec{Certificate: &authv1alpha1.TLSCertificateConfig{}}
+			secretName := authn.GetTLSSecretName()
+			secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Namespace: testNamespace, Name: secretName}}
+			if tc.csi {
+				authn.Spec.TLS.Certificate.Mode = authv1alpha1.TLSCertificateModeCSI
+			}
+			if tc.explicit {
+				authn.Spec.TLS = &authv1alpha1.TLSSpec{SecretName: &secretName}
+			}
+			v := newValidatorWithObjects(true, secret)
+			var err error
+			if tc.update {
+				previous := authn.DeepCopy()
+				previous.Spec.Deployment.Pod.Annotations["inject"] = "old"
+				_, err = v.ValidateUpdate(authorContext(), previous, authn)
+			} else {
+				_, err = v.ValidateCreate(authorContext(), authn)
+			}
+			var fields []string
+			if tc.denied {
+				fields = []string{"spec.tls.certificate"}
+			}
+			assertResult(t, err, fields)
+		})
 	}
 }

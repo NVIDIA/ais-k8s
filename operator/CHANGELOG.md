@@ -15,6 +15,7 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ### Changed
 
+- Reject managed TLS `Secret` name collisions on admission and reconciliation for `AIStore` and `AIStoreAuth`.
 - Delete only `ServiceAccount`, `Role`, and `RoleBinding` objects owned by the `AIStore` during RBAC cleanup.
 - Apply the target `PodDisruptionBudget` only if the `AIStore` owns it, instead of taking over an existing one with the same name.
 - For clusters using data volumes with `useHostPath`, skip applying and remove the env var `AIS_DAEMON_ID_SOURCE=k8s-pod` and the annotation `aistore.nvidia.com/pod-derived-node-ids: "true"`

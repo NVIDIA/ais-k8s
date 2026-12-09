@@ -106,6 +106,10 @@ To create this secret with Helm, refer to the [AIS Helm HTTPS deployment](../hel
 ### Using an operator-managed certificate
 
 With `spec.tls.certificate.mode: secret` (the default), the operator creates a cert-manager `Certificate` resource, and every AIS pod mounts the issued Secret.
+For both AIS and AuthN, the operator rejects creation or spec updates if the derived TLS Secret name is already used by a Secret that does not belong to its managed Certificate.
+Recreating an `AIStore` or `AIStoreAuth`, or re-enabling its operator-managed certificate, requires removal of TLS Secrets left by the previous Certificate.
+By default, cert-manager retains Secrets when their Certificates are deleted.
+Its `--enable-certificate-owner-ref` option enables Secret cleanup when the Certificate is deleted; see [cert-manager Secret cleanup](https://cert-manager.io/docs/usage/certificate/#cleaning-up-secrets-when-certificates-are-deleted).
 The certificate's SAN list reflects the nodes that may host AIS pods, following `publicNetDNSMode`:
 
 - `Node`: SANs include the names of nodes matching either the target or proxy `nodeSelector` (and tolerating their `tolerations`).

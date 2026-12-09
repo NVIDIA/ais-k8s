@@ -19,6 +19,7 @@ import (
 	"github.com/ais-operator/internal/resources/aistore/cmn"
 	"github.com/ais-operator/internal/resources/aistore/proxy"
 	webhookcmn "github.com/ais-operator/internal/webhook"
+	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	"github.com/go-test/deep"
 	authorizationv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -165,9 +166,36 @@ func (aisw *AIStoreWebhook) validateSpec(ctx context.Context, prev, ais *aisv1.A
 	if err != nil {
 		return allWarnings, err
 	}
+	if err = aisw.validateTLSSecretOwnership(ctx, ais); err != nil {
+		return allWarnings, err
+	}
 
 	err = aisw.validateAuthProfile(ctx, ais)
 	return allWarnings, err
+}
+
+func (aisw *AIStoreWebhook) validateTLSSecretOwnership(ctx context.Context, ais *aisv1.AIStore) error {
+	for _, ref := range []struct {
+		enabled bool
+		cert    *certmanagerv1.Certificate
+		secret  string
+		path    *field.Path
+	}{
+		{ais.UseTLSCertificate(), cmn.TLSCertificate(ais), ais.GetTLSSecretName(), field.NewPath("spec", "tls", "certificate")},
+		{ais.UsePublicTLSCertificate(), cmn.PublicTLSCertificate(ais), ais.GetPublicTLSSecretName(), field.NewPath("spec", "tls", "public", "certificate")},
+	} {
+		if !ref.enabled {
+			continue
+		}
+		fieldErr, err := webhookcmn.ValidateCertificateSecret(ctx, aisw.Client, ais, ref.cert, ref.secret, ref.path)
+		if err != nil {
+			return err
+		}
+		if fieldErr != nil {
+			return apiInvalidError(ais, fieldErr)
+		}
+	}
+	return nil
 }
 
 // secretRef pairs a referenced Secret name with the spec field that names it.

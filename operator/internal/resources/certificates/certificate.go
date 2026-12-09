@@ -20,6 +20,18 @@ const (
 	issuerGroup       = "cert-manager.io"
 )
 
+// SecretMatchesCertificate reports whether a Secret records an association with the Certificate.
+func SecretMatchesCertificate(secret *corev1.Secret, cert *certmanagerv1.Certificate) bool {
+	if cert.UID == "" || cert.Spec.SecretName != secret.Name {
+		return false
+	}
+	if metav1.IsControlledBy(secret, cert) {
+		return true
+	}
+	// cert-manager defaults to Secrets without Certificate owner references.
+	return len(secret.OwnerReferences) == 0 && secret.Annotations[certmanagerv1.CertificateNameKey] == cert.Name
+}
+
 // SpecConfig contains the common inputs used to build a cert-manager Certificate spec.
 type SpecConfig struct {
 	SecretName  string
