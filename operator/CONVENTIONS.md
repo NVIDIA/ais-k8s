@@ -8,15 +8,17 @@ These conventions apply to anyone editing `operator/`, not only agents. They are
 - Keep one concern per change. API changes, Helm chart changes, sample updates, and documentation usually belong in separate changes.
 - A cleanup or a simplification must produce a net line reduction, unless a few added lines substantially improve readability.
 - Do not run a git command that changes state, such as `checkout`, `commit`, `rebase`, `reset`, or `stash`, unless the request asks for it.
+- Do not edit a value that release automation sets, such as `DEFAULT_VERSION` in the `Makefile`.
 
 ## Changelog
 
 - Add an entry to [CHANGELOG.md](./CHANGELOG.md) under the `Unreleased` heading for every change a user can observe: a new or a renamed spec field, a changed default, a change to a rendered object, a deprecation, or a bug fix.
 - Add no entry for a test-only change, a refactor, a comment, or a documentation change.
-- Use only the `Added`, `Changed`, `Deprecated`, and `Removed` subsections. Add a subsection only when an entry needs it. Create no other subsection.
-- Keep each entry to one short line, and name the affected field or object in backticks. Use a sub-bullet only for a caveat the user must act on, such as a manual step or an upgrade order. Match the entries already in the file.
+- Use only the `Added`, `Changed`, `Deprecated`, and `Removed` subsections. Add a subsection only when an entry needs it. Create no other `###` subsection.
+- Entries for the `AIStore` resource go directly under the subsection. Group entries for any other CRD under a `####` heading. Create the heading when it is missing. A `####` heading may also group many entries about one topic in the same subsection, such as `#### TLS`.
+- Keep each entry to one short line, and name the affected field or object in backticks. Use backticks for code identifiers only, not for a product name such as AuthN. Use a sub-bullet only for a caveat the user must act on, such as a manual step or an upgrade order. Match the entries already in the file.
 - A changelog entry is not documentation and should not cover every aspect of a change. It records what changed, not how the feature works.
-- Put longer documentation in a file under `../docs/` and link to that file from the entry, as the `spec.auth.profileRef` entries do.
+- Put longer documentation in a file under `../docs/`, or in a section of [README.md](./README.md), and link to it from the entry, as the `spec.auth.profileRef` entries do.
 
 ## File Style
 
@@ -62,6 +64,8 @@ Write comments in [ASD-STE100 Simplified Technical English](https://www.asd-ste1
 
 - Put a single-field constraint in a kubebuilder marker on the type. This includes an `XValidation` CEL rule for a constraint between fields of the same struct.
 - Put a cross-resource rule, an update-only rule, or a rule that needs an API call in the webhook. Only the webhook sees the previous object.
+- Exception: add no new marker to a `configToUpdate` field for a limit that AIS already enforces. The operator passes the value through.
+- Use only validation features that the minimum supported Kubernetes version provides.
 - The operator owns every default. A Helm chart, a sample, or another caller passes through only the value the user sets.
 - Write the field documentation in the Go doc comment on the field. `make manifests` copies it into the CRD, which is the primary reference for users.
 - A webhook must accept a write that does not change the spec. The operator patches finalizers, annotations, and status on objects whose spec no longer validates.
@@ -70,7 +74,7 @@ Write comments in [ASD-STE100 Simplified Technical English](https://www.asd-ste1
 
 - Keep an existing spec field readable. Mark it `// Deprecated: use <new field>.` and keep the value working for a cluster that already sets it.
 - Reject a deprecated field on create and on a spec update only in a major release. State that rejection in the deprecation comment.
-- A read of a deprecated field triggers `staticcheck` SA1019. Add `//nolint:staticcheck` with a short reason at the read. When a file exists only to read deprecated fields, put one directive at the top of the file instead.
+- A read of a deprecated field triggers `staticcheck` SA1019. Add `//nolint:staticcheck` with a short reason at the read, only when the read is outside the package that declares the field. When a file exists only to read deprecated fields, put one directive at the top of the file instead.
 - A new option needs no version note. Give a version only when the option replaces a deprecated or a removed one.
 - A change that only adds a field must not change the rendered output for a spec that omits the field.
 
@@ -80,6 +84,11 @@ Write comments in [ASD-STE100 Simplified Technical English](https://www.asd-ste1
 - Work that leaves the process costs the most: an AIS API call, a token exchange, an authorization review, a certificate parse, or a file read. Cache that result.
 - Key a cache on a value that changes when its input changes, so the entry invalidates itself.
 - Do not assume a client read is free. Check which types the manager caches, and keep each informer no wider than the controller needs.
+
+## Reconcile Loop Behavior
+
+- Use the cached client by default. Use the API reader only where a stale read causes a wrong action that the next reconcile cannot correct.
+- Do not add a retry or a fallback for an API failure, or an atomic create path for a race window, that the next reconcile corrects.
 
 ## Logging
 
@@ -94,4 +103,5 @@ Write comments in [ASD-STE100 Simplified Technical English](https://www.asd-ste1
 - Prefer one table-driven test with subtests over several tests that run the same action and assert different fields.
 - Assert against the same exported constant the code uses, not a copy of its value.
 - Do not assert log output.
+- Do not add a test that repeats existing coverage. When a change only moves code, test only that the moved code still connects to its callers.
 - After each change, remove the tests the change made duplicate or unreachable, without losing coverage.
