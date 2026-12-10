@@ -25,6 +25,7 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 ### Changed
 
 - Reject managed TLS `Secret` name collisions on admission and reconciliation for `AIStore` and `AIStoreAuth`.
+- The `AIStore` webhook rejects turning on `spec.shutdownCluster` with `hostPath` state storage.
 - Delete only `ServiceAccount`, `Role`, and `RoleBinding` objects owned by the `AIStore` during RBAC cleanup.
 - Apply the target `PodDisruptionBudget` only if the `AIStore` owns it, instead of taking over an existing one with the same name.
 - Cleanup leaves in place a same-named object that the `AIStore` does not control.
@@ -36,7 +37,6 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
     - Existing pods roll once to drop the env var.
     - See [Host Path Data Mounts](README.md#host-path-data-mounts) for details.
 - Scale the proxy and target `StatefulSet` up together when a cluster resumes from `spec.shutdownCluster`. A shutdown canceled while in progress now completes before the cluster resumes.
-- Allow `spec.shutdownCluster` with `spec.stateStorage.emptyDir`, with a webhook warning that it requires AIStore 5.0 or later to keep the cluster UUID.
 
 #### AIStoreAuth
 

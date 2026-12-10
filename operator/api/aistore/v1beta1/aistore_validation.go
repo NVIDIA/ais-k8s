@@ -23,7 +23,6 @@ func (ais *AIStore) ValidateSpec(_ context.Context) (admission.Warnings, error) 
 		ais.validateDeprecatedFields,
 		ais.validateSize,
 		ais.validateStateStorage,
-		ais.validateShutdownWithEmptyDir,
 		ais.validateAutoScaling,
 		ais.validateServiceSpec,
 		ais.validateExternalAccess,
@@ -74,14 +73,6 @@ func (ais *AIStore) validateStateStorage() (admission.Warnings, error) {
 	}
 	if ais.Spec.StateStorageClass == nil && ais.Spec.HostpathPrefix == nil {
 		return nil, errUndefinedStateStorage()
-	}
-	return nil, nil
-}
-
-// validateShutdownWithEmptyDir warns that shutdown with emptyDir state keeps the cluster UUID only on AIStore 5.0 or later.
-func (ais *AIStore) validateShutdownWithEmptyDir() (admission.Warnings, error) {
-	if ais.Spec.UsesStateEmptyDir() && ais.ShouldBeShutdown() {
-		return admission.Warnings{"shutdownCluster with stateStorage.emptyDir requires AIStore 5.0 or later to keep the cluster UUID"}, nil
 	}
 	return nil, nil
 }

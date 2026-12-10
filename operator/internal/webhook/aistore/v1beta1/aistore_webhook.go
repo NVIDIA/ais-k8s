@@ -123,6 +123,10 @@ func (aisw *AIStoreWebhook) validateSpec(ctx context.Context, prev, ais *aisv1.A
 		return nil, err
 	}
 
+	if err := validateShutdownStateStorage(prev, ais); err != nil {
+		return nil, err
+	}
+
 	if err := validateCertConfigDNSNames(prev, ais); err != nil {
 		return nil, err
 	}
@@ -647,6 +651,17 @@ func validatePodDerivedNodeIDsValue(ais *aisv1.AIStore) error {
 		return nil
 	}
 	return fmt.Errorf("annotation %q must be \"true\" when set, got %q", cmn.PodDerivedNodeIDsAnnotation, value)
+}
+
+// validateShutdownStateStorage rejects turning on shutdownCluster with emptyDir or hostPath state storage.
+func validateShutdownStateStorage(prev, ais *aisv1.AIStore) error {
+	if !ais.ShouldBeShutdown() || (prev != nil && prev.ShouldBeShutdown()) {
+		return nil
+	}
+	if ais.Spec.UsesStateEmptyDir() || ais.Spec.UsesStateHostPath() {
+		return errors.New("shutdownCluster cannot be enabled with emptyDir or hostPath state storage; use stateStorage.pvc")
+	}
+	return nil
 }
 
 // hostPathStateWarnings warns when a new cluster gets pod-derived node IDs while keeping proxy state on the host.

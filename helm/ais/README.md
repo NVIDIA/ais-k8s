@@ -83,7 +83,7 @@ See [Target Scale-Down](../../docs/scaling.md#target-scale-down) for each mode a
 
 `shutdownCluster`, `cleanupMetadata`, and `cleanupData` are read off the live custom resource, so set them in your values file and run `helmfile sync` before uninstalling.
 
-For a temporary stop, set `shutdownCluster: true` and sync.
+For a temporary stop, set `shutdownCluster: true` and sync. This requires `stateStorage.pvc`.
 The operator scales the cluster to zero and leaves data and configuration intact.
 Set it back to `false` and sync to bring the cluster back.
 

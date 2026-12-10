@@ -15,7 +15,6 @@ import (
 	"github.com/NVIDIA/aistore/cmn/cos"
 	aistutils "github.com/NVIDIA/aistore/tools"
 	aisxact "github.com/NVIDIA/aistore/xact"
-	aisv1 "github.com/ais-operator/api/aistore/v1beta1"
 	"github.com/ais-operator/internal/resources/aistore/proxy"
 	"github.com/ais-operator/internal/resources/aistore/target"
 	"github.com/ais-operator/tests/tutils"
@@ -293,10 +292,7 @@ var _ = Describe("Run Controller", func() {
 	})
 
 	Describe("Data-safety tests", func() {
-		DescribeTable("Restarting cluster must retain data", func(ctx context.Context, stateStorage *aisv1.StateStorage) {
-			if stateStorage != nil {
-				cluArgs.StateStorage = stateStorage
-			}
+		It("Restarting cluster must retain data", func(ctx context.Context) {
 			cc := newClientCluster(ctx, AISTestCfg, WorkerCfg.K8sClient, cluArgs)
 			defer func() {
 				cc.printLogs(ctx)
@@ -328,10 +324,7 @@ var _ = Describe("Run Controller", func() {
 			// Restart cluster
 			cc.restart(ctx)
 			tutils.ObjectsShouldExist(cc.getBaseParams(ctx), bck, names...)
-		},
-			Entry("with default state storage", nil),
-			Entry("with emptyDir state storage", &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}),
-		)
+		})
 
 		// scaleDownShouldRetainData fills a cluster of cluArgs.Size with objects, scales it down
 		// by delta targets, and verifies every object survives.

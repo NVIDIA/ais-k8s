@@ -30,12 +30,13 @@ In K8s, every AIS pod is configured to reach the headless in-cluster proxy servi
 When a pod is created or rescheduled, AIS nodes join and sync metadata with the primary proxy (see [Bootstrap](https://github.com/NVIDIA/aistore/blob/main/docs/ha.md#bootstrap)). 
 This means a new pod re-syncs the latest cluster config, cluster map, and any other state data (not on data mounts).
 
-For the reasons below, if local AIStore bucket data must remain persisted through potential total cluster restarts, we recommend only enabling `emptyDir` on clusters running AIStore 5.0 or later.
+For the reasons below, if local AIStore bucket data must remain persisted through potential total cluster restarts, we recommend only enabling `emptyDir` on clusters with [pod-derived node IDs](../operator/README.md#stable-node-ids), which requires AIStore 5.3 or later.
 
 ### Limitations
 
-If all pods are deleted at the same time for any reason, including `shutdownCluster`, all data in the state volumes is lost.
-Before AIStore 5.0, do not use `shutdownCluster` with `emptyDir`: the primary creates a new cluster UUID on resume and the targets cannot rejoin.
+With `emptyDir`, the `shutdownCluster` option is disabled.
+If all pods are deleted at the same time for any reason, all data in the state volumes is lost.
+Without pod-derived node IDs, a proxy takes its node ID from the K8s node it runs on, so a proxy that comes back on a different node gets a new ID and the cluster fails to start.
 Bucket metadata lives on the data mounts and must match the UUID in the cluster map, so the UUID must not be regenerated.
 
 In AIStore versions 5.0 or newer, the cluster map is also persisted on a data mount on each target to protect against UUID loss. 
@@ -54,6 +55,9 @@ The proxy loads the leftover cluster map and finds that its own ID is missing fr
 Remove the state directory on that node to recover.
 
 Use `stateStorage.emptyDir` or `stateStorage.pvc` to avoid this.
+
+With `stateStorage.hostPath`, the `shutdownCluster` option is also disabled.
+After a full restart, a proxy that comes back on a different node can fail to start.
 
 ## Node Affinity
 

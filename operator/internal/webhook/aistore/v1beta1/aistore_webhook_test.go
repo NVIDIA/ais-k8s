@@ -627,6 +627,53 @@ func TestValidateStateStorageUpdate(t *testing.T) {
 	}
 }
 
+func TestValidateShutdownStateStorage(t *testing.T) {
+	withShutdown := func(spec aisv1.AIStoreSpec, shutdown bool) *aisv1.AIStore {
+		spec.ShutdownCluster = aisapc.Ptr(shutdown)
+		return &aisv1.AIStore{Spec: spec}
+	}
+	emptyDir := aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}}
+	hostPath := aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}}}
+	pvc := aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{PVC: &aisv1.StatePVCConfig{StorageClass: "my-sc"}}}
+
+	tests := []struct {
+		name    string
+		prev    *aisv1.AIStore
+		ais     *aisv1.AIStore
+		wantErr bool
+	}{
+		{name: "creating emptyDir with shutdown is rejected", ais: withShutdown(emptyDir, true), wantErr: true},
+		{name: "creating hostPath with shutdown is rejected", ais: withShutdown(hostPath, true), wantErr: true},
+		{name: "creating pvc with shutdown is allowed", ais: withShutdown(pvc, true)},
+		{name: "creating emptyDir without shutdown is allowed", ais: withShutdown(emptyDir, false)},
+		{
+			name:    "turning on shutdown with hostPath is rejected",
+			prev:    withShutdown(hostPath, false),
+			ais:     withShutdown(hostPath, true),
+			wantErr: true,
+		},
+		{name: "updating hostPath that is already shut down is allowed", prev: withShutdown(hostPath, true), ais: withShutdown(hostPath, true)},
+		{name: "turning off shutdown with hostPath is allowed", prev: withShutdown(hostPath, true), ais: withShutdown(hostPath, false)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(subT *testing.T) {
+			g := NewWithT(subT)
+			err := validateShutdownStateStorage(tt.prev, tt.ais)
+			if tt.wantErr {
+				g.Expect(err).To(HaveOccurred())
+			} else {
+				g.Expect(err).ToNot(HaveOccurred())
+			}
+		})
+	}
+
+	t.Run("validateSpec rejects turning on shutdown with hostPath", func(subT *testing.T) {
+		g := NewWithT(subT)
+		_, err := (&AIStoreWebhook{}).validateSpec(context.Background(), withShutdown(hostPath, false), withShutdown(hostPath, true))
+		g.Expect(err).To(MatchError(ContainSubstring("shutdownCluster cannot be enabled")))
+	})
+}
+
 func newAISWithNodeIDs(state aisv1.ClusterState, value string) *aisv1.AIStore {
 	ais := &aisv1.AIStore{Status: aisv1.AIStoreStatus{State: state}}
 	if value != "" {

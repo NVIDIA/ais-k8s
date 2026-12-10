@@ -169,56 +169,6 @@ func TestValidateStateStorage(t *testing.T) {
 	}
 }
 
-func TestValidateShutdownWithEmptyDir(t *testing.T) {
-	tests := []struct {
-		name            string
-		stateStorage    *StateStorage
-		shutdownCluster *bool
-		wantWarn        bool
-	}{
-		{
-			name:            "emptyDir with shutdown enabled warns",
-			stateStorage:    &StateStorage{EmptyDir: &StateEmptyDirConfig{}},
-			shutdownCluster: aisapc.Ptr(true),
-			wantWarn:        true,
-		},
-		{
-			name:            "emptyDir with shutdown disabled is valid",
-			stateStorage:    &StateStorage{EmptyDir: &StateEmptyDirConfig{}},
-			shutdownCluster: aisapc.Ptr(false),
-		},
-		{
-			name:         "emptyDir with shutdown nil is valid",
-			stateStorage: &StateStorage{EmptyDir: &StateEmptyDirConfig{}},
-		},
-		{
-			name:            "hostPath with shutdown enabled is valid",
-			stateStorage:    &StateStorage{HostPath: &StateHostPathConfig{Prefix: "/mnt"}},
-			shutdownCluster: aisapc.Ptr(true),
-		},
-		{
-			name:            "pvc with shutdown enabled is valid",
-			stateStorage:    &StateStorage{PVC: &StatePVCConfig{StorageClass: "my-sc"}},
-			shutdownCluster: aisapc.Ptr(true),
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			RegisterTestingT(t)
-			ais := &AIStore{}
-			ais.Spec.StateStorage = tt.stateStorage
-			ais.Spec.ShutdownCluster = tt.shutdownCluster
-			warns, err := ais.validateShutdownWithEmptyDir()
-			Expect(err).ToNot(HaveOccurred())
-			if tt.wantWarn {
-				Expect(warns).To(HaveLen(1))
-			} else {
-				Expect(warns).To(BeEmpty())
-			}
-		})
-	}
-}
-
 func TestValidateExternalAccess(t *testing.T) {
 	lbPort := func(port int32) *ExternalAccessSpec {
 		return &ExternalAccessSpec{LoadBalancer: &LoadBalancerSpec{Port: aisapc.Ptr(port)}}
