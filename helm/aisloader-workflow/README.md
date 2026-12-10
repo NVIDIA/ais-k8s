@@ -58,7 +58,7 @@ Run `aisloader-bench` and write the names of the objects in `ais://get-test` to 
 ```bash
 $ printf 'bucket: ais://get-test\ncleanup: false' > conf.yaml
 $ argo -n argo submit --from workflowtemplate/aisloader-bench \
-    -p config="$(cat conf.yaml)" -p listOut=ais://lists/run-1.txt -p statsPrefix=ais://stats/run-1 --wait
+    -p config="$(cat conf.yaml)" -p listOut=ais://lists/run-1.txt -p statsPrefix=ais://stats --wait
 ```
 
 For example, to split one read epoch across three loaders, save this config.
@@ -79,7 +79,7 @@ This command runs the benchmark and saves each loader's stats in the existing `a
 
 ```bash
 $ argo -n argo submit --from workflowtemplate/aisloader-bench \
-    -p config="$(cat conf.yaml)" -p statsPrefix=ais://stats/run-1 --wait
+    -p config="$(cat conf.yaml)" -p statsPrefix=ais://stats --wait
 ```
 
 Do not use `argo retry` for a failed benchmark.
@@ -109,7 +109,7 @@ The `require-bucket` step requires `config` to specify a named bucket.
 The `ensure-bucket` step creates the bucket if it doesn't exist in the local or remote AIS cluster.
 Cloud buckets must already exist.
 
-If the workflow creates the bucket and `cleanup: true` is set, the loaders will not perform cleanup. 
+If the workflow creates the bucket and `cleanup: true` is set, the loaders will not perform cleanup.
 The workflow will destroy the bucket on exit even if a later step fails.
 Otherwise, each loader uses `cleanup` from the config.
 Store `listOut` and the stats objects in another bucket so bucket destruction does not delete them.
@@ -123,7 +123,7 @@ The `listOut` bucket must already exist, and the list step overwrites an existin
 The listing options in `config` decide which objects are in the list.
 See [Writing an object-name list](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md#writing-an-object-name-list) for which options apply.
 When `listOut` is set, `config` cannot set `filelist` or `filelist-obj`.
-To reuse a saved list, omit `listOut` and set `filelist-obj` in `config`. 
+To reuse a saved list, omit `listOut` and set `filelist-obj` in `config`.
 This requires [eviction](#evict) to be disabled.
 For PUT-only workloads (`pctput: 100`), leave `listOut` unset to avoid listing objects the loaders never read.
 
@@ -146,10 +146,18 @@ For example, `ais prefetch s3://training-data --prefix shards/ --wait` caches al
 Argo starts one pod per loader in the validated config and assigns IDs starting at zero.
 Set `loadernum: 1` in the config to run a single loader; a zero or omitted `loadernum` skips the run step.
 Set `statsPrefix` to a prefix in an existing local AIS bucket without a trailing slash.
-For example, with `statsPrefix=ais://stats/run-1`, each loader writes JSON stats to `ais://stats/run-1/stats-<loaderid>.json`.
+Each loader writes to `<statsPrefix>/<workflow-name>/stats-<loaderid>.json`.
+For example, with `statsPrefix=ais://stats/mixed`, loader 0 in workflow `aisloader-bench-x7k9p` writes to `ais://stats/mixed/aisloader-bench-x7k9p/stats-0.json`.
 By default, `benchmark.affinity` schedules at most one loader per node.
 Set `loadernum` to no more than the number of schedulable nodes so all loaders run concurrently; extra loaders will skew the results.
 
 Argo sets `-stats-output-obj` for each loader, overriding `stats-output-obj` in the aisloader config.
 To partition GETs, set `split-reads: true` in the config.
 If one of the loaders fails, the workflow fails.
+
+### Aggregate stats
+
+Once all loaders upload their stats, `download-stats` downloads the files with [`ais get --prefix`](https://github.com/NVIDIA/aistore/blob/main/docs/cli/object.md#get-multiple-objects).
+The download selects only `stats-` objects under the current workflow name, so submissions can reuse the same `statsPrefix`.
+The [`consolidate_results.py`](https://github.com/NVIDIA/aistore/blob/main/bench/tools/aisloader-composer/consolidate_results.py) script uses the final cumulative record from each loader.
+The `aggregate-stats` pod logs one section per operation with requests or errors.

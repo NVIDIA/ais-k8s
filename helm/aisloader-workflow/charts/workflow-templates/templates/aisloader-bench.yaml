@@ -26,7 +26,7 @@ spec:
       - name: evict
         value: "false"
         enum: ["false", "true"]
-      # Object URI prefix to write the stats to, e.g. ais://stats/run-1.
+      # Object URI prefix to write the stats to, e.g. ais://stats/mixed.
       - name: statsPrefix
   {{- with include "aisloader-workflow-templates.volumes" . }}
   volumes:
@@ -80,6 +80,15 @@ spec:
                 - name: cleanup
                   # Let on-exit handle cleanup for workflow-created buckets.
                   value: "{{ "{{=let cfg = fromJSON(steps.validate.outputs.result); cfg.runtime.bckExists == false ? false : cfg.cleanup}}" }}"
+        - - name: aggregate-stats
+            template: aggregate-stats
+            when: "{{ "{{=fromJSON(steps.validate.outputs.result).loadernum > 0}}" }}"
+            arguments:
+              parameters:
+                - name: statsBucket
+                  value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.runtime.statsBucket')}}" }}"
+                - name: statsObjPrefix
+                  value: "{{ "{{=jsonpath(steps.validate.outputs.result, '$.runtime.statsObjectName')}}" }}"
 
     - name: validate
       inputs:
@@ -94,8 +103,8 @@ spec:
           # Satisfies aisloader's `split-reads` check when config omits `loaderid`.
           # Each instance will receive its own ID at runtime.
           - "-loaderid=0"
-          # Verify that the statsPrefix is valid.
-          - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/stats-0.json"
+          # Resolve the bucket and prefix for the aggregate-stats step.
+          - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/{{ "{{workflow.name}}" }}/stats-"
 
     - name: validate-evict
       container:
@@ -185,8 +194,41 @@ spec:
           - "-loaderid={{ "{{inputs.parameters.id}}" }}"
           - "-filelist-obj={{ "{{inputs.parameters.fileListObj}}" }}"
           - "-cleanup={{ "{{inputs.parameters.cleanup}}" }}"
-          - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/stats-{{ "{{inputs.parameters.id}}" }}.json"
+          - "-stats-output-obj={{ "{{workflow.parameters.statsPrefix}}" }}/{{ "{{workflow.name}}" }}/stats-{{ "{{inputs.parameters.id}}" }}.json"
           - "-json"
+
+    - name: aggregate-stats
+      inputs:
+        parameters:
+          - name: statsBucket
+          - name: statsObjPrefix
+      volumes:
+        - name: stats
+          emptyDir: {}
+      initContainers:
+        {{- with include "aisloader-workflow-templates.authnLogin" . }}
+        {{- . | trim | nindent 8 }}
+        {{- end }}
+        - name: download-stats
+          image: {{ index .Values.images "ais-util" }}
+          command: [ais, get]
+          args:
+            - "{{ "{{inputs.parameters.statsBucket}}" }}"
+            - /tmp/results/
+            - "--prefix={{ "{{inputs.parameters.statsObjPrefix}}" }}"
+            - --yes
+          env:
+            {{- include "aisloader-workflow-templates.clientEnv" . | nindent 12 }}
+          mirrorVolumeMounts: true
+      container:
+        image: {{ index .Values.images "ais-util" }}
+        volumeMounts:
+          - name: stats
+            mountPath: /tmp/results
+        command: [python3, /usr/local/share/aisloader/consolidate_results.py]
+        args:
+          - /tmp/results
+          - auto
 
     - name: on-exit
       steps:
