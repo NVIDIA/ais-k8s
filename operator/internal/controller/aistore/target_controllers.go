@@ -114,11 +114,12 @@ func (r *Reconciler) cleanupTargetSS(ctx context.Context, ais *aisv1.AIStore) (a
 }
 
 func (r *Reconciler) handleTargetState(ctx context.Context, ais *aisv1.AIStore) (result ctrl.Result, err error) {
-	ss, err := r.k8sClient.GetStatefulSet(ctx, target.StatefulSetNSName(ais))
+	ss, err := r.k8sClient.GetOwnedStatefulSet(ctx, target.StatefulSetNSName(ais), ais)
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
 			return r.initTargets(ctx, ais)
 		}
+		r.recordError(ctx, ais, err, "Failed to get target statefulset")
 		return
 	}
 
@@ -505,7 +506,7 @@ func (r *Reconciler) hasBoundDataPVC(ctx context.Context, ais *aisv1.AIStore, po
 
 // setTargetReplicas writes the target StatefulSet replica count.
 func (r *Reconciler) setTargetReplicas(ctx context.Context, ais *aisv1.AIStore, size int32) error {
-	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, target.StatefulSetNSName(ais), size); err != nil {
+	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, target.StatefulSetNSName(ais), ais, size); err != nil {
 		return err
 	}
 	logf.FromContext(ctx).Info("Updated replica count for target statefulset")

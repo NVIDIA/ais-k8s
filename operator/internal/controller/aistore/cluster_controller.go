@@ -302,13 +302,13 @@ func (r *Reconciler) shutdownCluster(ctx context.Context, ais *aisv1.AIStore) (r
 	logger := logf.FromContext(ctx)
 
 	// Scale proxy statefulset to 0 and wait for it to finish
-	proxyFinished, err := r.scaleStatefulSetToZero(ctx, proxy.StatefulSetNSName(ais))
+	proxyFinished, err := r.scaleStatefulSetToZero(ctx, ais, proxy.StatefulSetNSName(ais))
 	if err != nil || !proxyFinished {
 		return reconcile.Result{RequeueAfter: aisShutdownRequeueDelay}, err
 	}
 
 	// Scale target statefulset to 0 and wait for it to finish
-	targetFinished, err := r.scaleStatefulSetToZero(ctx, target.StatefulSetNSName(ais))
+	targetFinished, err := r.scaleStatefulSetToZero(ctx, ais, target.StatefulSetNSName(ais))
 	if err != nil || !targetFinished {
 		return reconcile.Result{RequeueAfter: aisShutdownRequeueDelay}, err
 	}
@@ -324,8 +324,8 @@ func (r *Reconciler) shutdownCluster(ctx context.Context, ais *aisv1.AIStore) (r
 }
 
 // scaleStatefulSetToZero reports whether the StatefulSet has no replicas left; a missing StatefulSet has none.
-func (r *Reconciler) scaleStatefulSetToZero(ctx context.Context, name types.NamespacedName) (bool, error) {
-	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, name, 0); err != nil {
+func (r *Reconciler) scaleStatefulSetToZero(ctx context.Context, ais *aisv1.AIStore, name types.NamespacedName) (bool, error) {
+	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, name, ais, 0); err != nil {
 		if k8serrors.IsNotFound(err) {
 			return true, nil
 		}
@@ -338,7 +338,7 @@ func (r *Reconciler) scaleStatefulSetToZero(ctx context.Context, name types.Name
 func (r *Reconciler) resumeCluster(ctx context.Context, ais *aisv1.AIStore) (reconcile.Result, error) {
 	// Scale both together. A primary without stored state creates a new cluster UUID
 	// if no target joins before its startup timeout.
-	_, err := r.k8sClient.GetStatefulSet(ctx, target.StatefulSetNSName(ais))
+	_, err := r.k8sClient.GetOwnedStatefulSet(ctx, target.StatefulSetNSName(ais), ais)
 	targetMissing := k8serrors.IsNotFound(err)
 	if err != nil && !targetMissing {
 		return reconcile.Result{}, err
@@ -348,11 +348,11 @@ func (r *Reconciler) resumeCluster(ctx context.Context, ais *aisv1.AIStore) (rec
 			return reconcile.Result{}, err
 		}
 	}
-	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais.GetProxySize()); k8sclient.IgnoreNotFound(err) != nil {
+	if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais, ais.GetProxySize()); k8sclient.IgnoreNotFound(err) != nil {
 		return reconcile.Result{}, err
 	}
 	if !targetMissing {
-		if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, target.StatefulSetNSName(ais), ais.GetTargetSize()); err != nil {
+		if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, target.StatefulSetNSName(ais), ais, ais.GetTargetSize()); err != nil {
 			return reconcile.Result{}, err
 		}
 	}

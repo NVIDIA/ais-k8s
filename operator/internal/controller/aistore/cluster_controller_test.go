@@ -1354,8 +1354,8 @@ var _ = Describe("AIStoreController", func() {
 				Expect(c.Update(ctx, ais)).To(Succeed())
 				ais.Status.State = state
 				Expect(c.Status().Update(ctx, ais)).To(Succeed())
-				Expect(c.Create(ctx, proxy.NewProxyStatefulSet(ais, 0))).To(Succeed())
-				Expect(c.Create(ctx, target.NewTargetSS(ais, 0))).To(Succeed())
+				Expect(c.Create(ctx, controlledBy(ais, proxy.NewProxyStatefulSet(ais, 0)))).To(Succeed())
+				Expect(c.Create(ctx, controlledBy(ais, target.NewTargetSS(ais, 0)))).To(Succeed())
 				return ais
 			}
 			getSS := func(ctx SpecContext, name types.NamespacedName) *appsv1.StatefulSet {
@@ -1731,4 +1731,20 @@ func expectOnDeleteBeforeTemplateUpdate(ctx context.Context, ais *aisv1.AIStore,
 	ss = getStatefulSet(ctx, ais, k8sClient, ssName)
 	Expect(ss.Spec.UpdateStrategy.Type).To(Equal(appsv1.OnDeleteStatefulSetStrategyType))
 	Expect(ss.Spec.Template.Spec.Containers[0].Image).To(Equal(oldImg))
+}
+
+func expectUnownedStatefulSetUnchanged(ctx context.Context, ais *aisv1.AIStore, ss *appsv1.StatefulSet,
+	handle func(context.Context, *aisv1.AIStore) (ctrl.Result, error),
+) {
+	ss.Spec.UpdateStrategy = appsv1.StatefulSetUpdateStrategy{Type: appsv1.RollingUpdateStatefulSetStrategyType}
+	Expect(k8sClient.Create(ctx, ss)).To(Succeed())
+	ss.Status.Replicas = *ss.Spec.Replicas
+	ss.Status.ObservedGeneration = ss.Generation
+	Expect(k8sClient.Status().Update(ctx, ss)).To(Succeed())
+	before := getStatefulSet(ctx, ais, k8sClient, ss.Name)
+
+	_, err := handle(ctx, ais)
+	Expect(err).To(HaveOccurred())
+	after := getStatefulSet(ctx, ais, k8sClient, ss.Name)
+	Expect(after.Spec).To(Equal(before.Spec))
 }

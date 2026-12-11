@@ -108,6 +108,12 @@ func makeSS(specReplicas, statusReplicas, updatedReplicas, readyReplicas int32, 
 	return ss
 }
 
+// controlledBy sets ais as the controller of ss.
+func controlledBy(ais *aisv1.AIStore, ss *appsv1.StatefulSet) *appsv1.StatefulSet {
+	ss.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(ais, aisv1.GroupVersion.WithKind("AIStore"))}
+	return ss
+}
+
 // makeSSWithGeneration extends makeSS with explicit generation and observedGeneration values.
 func makeSSWithGeneration(specReplicas, statusReplicas, updatedReplicas, readyReplicas int32, currentRev, updateRev string, strategy appsv1.StatefulSetUpdateStrategyType, generation, observedGeneration int64) *appsv1.StatefulSet {
 	return &appsv1.StatefulSet{

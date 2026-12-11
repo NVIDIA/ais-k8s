@@ -332,6 +332,7 @@ var _ = Describe("scaleDownProxies", func() {
 				ss.Status.Replicas = specReplicas + 1
 			}
 			ss.ObjectMeta = metav1.ObjectMeta{Name: ais.ProxyStatefulSetName(), Namespace: ais.Namespace}
+			controlledBy(ais, ss)
 			objs := make([]client.Object, 0, specReplicas+1)
 			objs = append(objs, ss)
 			for idx := range specReplicas {
@@ -572,5 +573,9 @@ var _ = Describe("handleProxyState", func() {
 
 	It("should switch a RollingUpdate proxy statefulset to OnDelete before it updates the pod template", func() {
 		expectOnDeleteBeforeTemplateUpdate(ctx, ais, r, "ais-proxy", reconcileProxy)
+	})
+
+	It("should leave a proxy statefulset that the AIStore does not control unchanged", func() {
+		expectUnownedStatefulSetUnchanged(ctx, ais, proxy.NewProxyStatefulSet(ais, 2), r.handleProxyState)
 	})
 })

@@ -162,6 +162,18 @@ func (c *K8sClient) GetStatefulSet(ctx context.Context, name types.NamespacedNam
 	return getResource[*appsv1.StatefulSet](c.client, ctx, name)
 }
 
+// GetOwnedStatefulSet returns the named StatefulSet. It fails when owner does not control the StatefulSet.
+func (c *K8sClient) GetOwnedStatefulSet(ctx context.Context, name types.NamespacedName, owner client.Object) (*appsv1.StatefulSet, error) {
+	ss, err := c.GetStatefulSet(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if !c.isOwnedBy(ss, owner) {
+		return nil, fmt.Errorf("%s %w", name, errNotOwned)
+	}
+	return ss, nil
+}
+
 // GetStatefulSetDirect bypasses the informer cache, reading straight from the API server.
 // Use only where cache staleness would be unsafe (e.g. confirming an autoscale scale-down).
 func (c *K8sClient) GetStatefulSetDirect(ctx context.Context, name types.NamespacedName) (*appsv1.StatefulSet, error) {
@@ -384,9 +396,9 @@ func (c *K8sClient) UpdateIfExists(ctx context.Context, res client.Object) error
 	return err
 }
 
-func (c *K8sClient) UpdateStatefulSetReplicas(ctx context.Context, name types.NamespacedName, size int32) (updated bool, err error) {
+func (c *K8sClient) UpdateStatefulSetReplicas(ctx context.Context, name types.NamespacedName, owner client.Object, size int32) (updated bool, err error) {
 	logger := logf.FromContext(ctx).WithValues("statefulset", name.String())
-	ss, err := c.GetStatefulSet(ctx, name)
+	ss, err := c.GetOwnedStatefulSet(ctx, name, owner)
 	if err != nil {
 		return
 	}
@@ -396,7 +408,7 @@ func (c *K8sClient) UpdateStatefulSetReplicas(ctx context.Context, name types.Na
 	}
 	logger = logger.WithValues("before", *ss.Spec.Replicas, "after", size)
 	logger.Info("Scaling statefulset")
-	patch := client.MergeFrom(ss.DeepCopy())
+	patch := client.MergeFromWithOptions(ss.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	ss.Spec.Replicas = &size
 	err = c.client.Patch(ctx, ss, patch)
 	if err != nil {

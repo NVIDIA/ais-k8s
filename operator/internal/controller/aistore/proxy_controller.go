@@ -77,7 +77,7 @@ func (r *Reconciler) initProxies(ctx context.Context, ais *aisv1.AIStore) (ctrl.
 	}
 
 	// 2. Start all the proxy daemons
-	changed, err = r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais.GetProxySize())
+	changed, err = r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais, ais.GetProxySize())
 	if err != nil {
 		r.recordError(ctx, ais, err, "Failed to deploy StatefulSet")
 		return ctrl.Result{}, err
@@ -129,11 +129,12 @@ func (r *Reconciler) cleanupProxy(ctx context.Context, ais *aisv1.AIStore) (anyE
 
 func (r *Reconciler) handleProxyState(ctx context.Context, ais *aisv1.AIStore) (result ctrl.Result, err error) {
 	proxySSName := proxy.StatefulSetNSName(ais)
-	ss, err := r.k8sClient.GetStatefulSet(ctx, proxySSName)
+	ss, err := r.k8sClient.GetOwnedStatefulSet(ctx, proxySSName, ais)
 	if err != nil {
 		if k8serrors.IsNotFound(err) {
 			return r.initProxies(ctx, ais)
 		}
+		r.recordError(ctx, ais, err, "Failed to get proxy statefulset")
 		return
 	}
 
@@ -212,7 +213,7 @@ func (r *Reconciler) isProxyStatefulSetReady(ais *aisv1.AIStore, ss *appsv1.Stat
 // handleProxyScale applies a pending proxy scale-up or scale-down.
 func (r *Reconciler) handleProxyScale(ctx context.Context, ais *aisv1.AIStore, ss *appsv1.StatefulSet) (ctrl.Result, error) {
 	if *ss.Spec.Replicas < ais.GetProxySize() {
-		if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais.GetProxySize()); err != nil {
+		if _, err := r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais, ais.GetProxySize()); err != nil {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{RequeueAfter: proxyStartupInterval}, nil
@@ -246,7 +247,7 @@ func (r *Reconciler) scaleDownProxies(ctx context.Context, ais *aisv1.AIStore, s
 	if err = r.prepareProxyScaleDown(ctx, ais, ss, size); err != nil {
 		return ctrl.Result{}, err
 	}
-	if _, err = r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), size); err != nil {
+	if _, err = r.k8sClient.UpdateStatefulSetReplicas(ctx, proxy.StatefulSetNSName(ais), ais, size); err != nil {
 		return ctrl.Result{}, err
 	}
 	return ctrl.Result{RequeueAfter: proxyStartupInterval}, nil

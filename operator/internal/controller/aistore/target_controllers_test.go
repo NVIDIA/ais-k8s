@@ -704,7 +704,7 @@ var _ = Describe("scaleDownMode", func() {
 			Expect(k8sClient.Update(ctx, ais)).To(Succeed())
 			ais.Status.AutoScaleStatus.ExpectedTargetNodes = []string{"n0", "n1"}
 
-			ss = &appsv1.StatefulSet{
+			ss = controlledBy(ais, &appsv1.StatefulSet{
 				ObjectMeta: metav1.ObjectMeta{Name: ais.TargetStatefulSetName(), Namespace: namespace},
 				Spec: appsv1.StatefulSetSpec{
 					Replicas:    apc.Ptr[int32](3),
@@ -717,7 +717,7 @@ var _ = Describe("scaleDownMode", func() {
 						},
 					},
 				},
-			}
+			})
 			Expect(k8sClient.Create(ctx, ss)).To(Succeed())
 			ss.Status.Replicas = 3
 			ss.Status.ReadyReplicas = 2
@@ -1086,6 +1086,10 @@ var _ = Describe("handleTargetState", func() {
 		expectOnDeleteBeforeTemplateUpdate(ctx, ais, r, "ais-target", reconcileTarget)
 	})
 
+	It("should leave a target statefulset that the AIStore does not control unchanged", func() {
+		expectUnownedStatefulSetUnchanged(ctx, ais, target.NewTargetSS(ais, 2), r.handleTargetState)
+	})
+
 	It("should finish a started target removal when the desired size equals the replica count", func() {
 		ais.Spec.TargetSpec.Size = apc.Ptr[int32](2)
 		Expect(k8sClient.Update(ctx, ais)).To(Succeed())
@@ -1126,9 +1130,9 @@ var _ = Describe("handleTargetState PodDisruptionBudget", func() {
 	It("creates the PodDisruptionBudget when enabled and removes it when disabled", func(ctx SpecContext) {
 		ais := &aisv1.AIStore{ObjectMeta: metav1.ObjectMeta{Name: "ais", Namespace: "ais-ns", UID: "ais-uid"}}
 		// A stale status makes handleTargetState return right after it reconciles the PDB.
-		ss := &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{
+		ss := controlledBy(ais, &appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{
 			Name: target.StatefulSetNSName(ais).Name, Namespace: "ais-ns", Generation: 1,
-		}}
+		}})
 		c := fake.NewClientBuilder().WithScheme(scheme.Scheme).WithObjects(ss).Build()
 		r := &Reconciler{k8sClient: aisclient.NewClient(c, scheme.Scheme)}
 		pdb := &policyv1.PodDisruptionBudget{}
@@ -1167,7 +1171,7 @@ var _ = Describe("handleTargetState with an unavailable autoscale target", func(
 		// The desired size is 2 while the StatefulSet holds 3 targets and target 1 is unavailable.
 		ais.Status.AutoScaleStatus.ExpectedTargetNodes = []string{"n0", "n1"}
 
-		ss := target.NewTargetSS(ais, 3)
+		ss := controlledBy(ais, target.NewTargetSS(ais, 3))
 		ss.Generation = 1
 		ss.Spec.UpdateStrategy.Type = appsv1.OnDeleteStatefulSetStrategyType
 		ss.Status = appsv1.StatefulSetStatus{ObservedGeneration: 1, Replicas: 3, ReadyReplicas: 2}

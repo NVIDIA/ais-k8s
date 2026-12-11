@@ -10,10 +10,12 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/NVIDIA/aistore/api/apc"
 	aisv1 "github.com/ais-operator/api/aistore/v1beta1"
 	certmanagerv1 "github.com/cert-manager/cert-manager/pkg/apis/certmanager/v1"
 	cmapiv1ac "github.com/cert-manager/cert-manager/pkg/client/applyconfigurations/certmanager/v1"
 	. "github.com/onsi/gomega"
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -123,6 +125,47 @@ func TestApplyCertificateSecretOwnership(t *testing.T) {
 				} else {
 					g.Expect(stored).To(Equal(beforeCert))
 				}
+			}
+		})
+	}
+}
+
+func TestUpdateStatefulSetReplicasOwnership(t *testing.T) {
+	ctx := context.Background()
+	ais := &aisv1.AIStore{ObjectMeta: metav1.ObjectMeta{Name: "ais", Namespace: "ais", UID: "ais-uid"}}
+	other := &aisv1.AIStore{ObjectMeta: metav1.ObjectMeta{Name: "other", Namespace: "ais", UID: "other-uid"}}
+	tests := []struct {
+		name       string
+		controller *aisv1.AIStore
+		allowed    bool
+	}{
+		{name: "owned", controller: ais, allowed: true},
+		{name: "no controller"},
+		{name: "other controller", controller: other},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := NewWithT(t)
+			scheme := runtime.NewScheme()
+			g.Expect(appsv1.AddToScheme(scheme)).To(Succeed())
+			ss := &appsv1.StatefulSet{
+				ObjectMeta: metav1.ObjectMeta{Name: "ais-proxy", Namespace: ais.Namespace},
+				Spec:       appsv1.StatefulSetSpec{Replicas: apc.Ptr[int32](1)},
+			}
+			if tt.controller != nil {
+				ss.OwnerReferences = []metav1.OwnerReference{*metav1.NewControllerRef(tt.controller, aisv1.GroupVersion.WithKind("AIStore"))}
+			}
+			c := fake.NewClientBuilder().WithScheme(scheme).WithObjects(ss).Build()
+			updated, err := NewClient(c, scheme).UpdateStatefulSetReplicas(ctx, client.ObjectKeyFromObject(ss), ais, 3)
+			stored := &appsv1.StatefulSet{}
+			g.Expect(c.Get(ctx, client.ObjectKeyFromObject(ss), stored)).To(Succeed())
+			if tt.allowed {
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(updated).To(BeTrue())
+				g.Expect(*stored.Spec.Replicas).To(Equal(int32(3)))
+			} else {
+				g.Expect(errors.Is(err, errNotOwned)).To(BeTrue())
+				g.Expect(*stored.Spec.Replicas).To(Equal(int32(1)))
 			}
 		})
 	}
