@@ -103,7 +103,7 @@ func TestValidateDeprecatedStateStorage(t *testing.T) {
 		{
 			name:    "hostpathPrefix",
 			ais:     &aisv1.AIStore{Spec: aisv1.AIStoreSpec{HostpathPrefix: aisapc.Ptr("/mnt")}},
-			wantErr: "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.hostPath.prefix",
+			wantErr: "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.emptyDir",
 		},
 		{
 			name:    "stateStorageClass",
@@ -116,7 +116,7 @@ func TestValidateDeprecatedStateStorage(t *testing.T) {
 				HostpathPrefix:    aisapc.Ptr("/mnt"),
 				StateStorageClass: aisapc.Ptr("my-sc"),
 			}},
-			wantErr: "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.hostPath.prefix; " +
+			wantErr: "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.emptyDir; " +
 				"spec.stateStorageClass is no longer accepted, use spec.stateStorage.pvc.storageClass",
 		},
 	}
@@ -604,6 +604,11 @@ func TestValidateStateStorageUpdate(t *testing.T) {
 		{
 			name: "migrating from a pvc to emptyDir is allowed",
 			prev: statePVC("my-sc"),
+			ais:  &aisv1.AIStore{Spec: aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}}},
+		},
+		{
+			name: "migrating from hostPath to emptyDir is allowed",
+			prev: &aisv1.AIStore{Spec: aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}}}},
 			ais:  &aisv1.AIStore{Spec: aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}}},
 		},
 		{

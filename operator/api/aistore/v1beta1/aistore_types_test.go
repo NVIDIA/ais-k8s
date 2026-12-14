@@ -579,6 +579,21 @@ var _ = Describe("AIStore", func() {
 				Expect(err).ToNot(HaveOccurred())
 				Expect(warnings).To(ContainElement(ContainSubstring("spec.networkAttachment is deprecated")))
 			})
+
+			DescribeTable("stateStorage.hostPath warning", func(stateStorage *StateStorage, wantWarn bool) {
+				ais := AIStore{Spec: AIStoreSpec{Size: aisapc.Ptr[int32](1), StateStorage: stateStorage}}
+				warnings, err := ais.ValidateSpec(context.Background())
+				Expect(err).ToNot(HaveOccurred())
+				if wantWarn {
+					Expect(warnings).To(ContainElement(And(
+						ContainSubstring("spec.stateStorage.hostPath is deprecated"), ContainSubstring("spec.stateStorage.emptyDir"))))
+				} else {
+					Expect(warnings).ToNot(ContainElement(ContainSubstring("stateStorage.hostPath")))
+				}
+			},
+				Entry("warns when hostPath is set", &StateStorage{HostPath: &StateHostPathConfig{Prefix: "/mnt"}}, true),
+				Entry("does not warn when emptyDir is set", &StateStorage{EmptyDir: &StateEmptyDirConfig{}}, false),
+			)
 		})
 	})
 

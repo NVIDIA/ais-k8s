@@ -38,6 +38,8 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ### Deprecated
 
+- `spec.stateStorage.hostPath`. Use `spec.stateStorage.emptyDir`.
+  - A running cluster can migrate to `emptyDir` without a rebuild. See [Migrate from hostPath to emptyDir](../docs/state_storage.md#migrate-from-hostpath-to-emptydir).
 - `spec.gcpSecretName`, `spec.awsSecretName`, and `spec.ociSecretName`. Use `spec.backend.gcp.secretName`, `spec.backend.aws.secretName`, and `spec.backend.oci.secretName`.
   - The webhook warns on create and on spec updates. The CRD rejects a spec that sets both a deprecated field and its replacement.
   - Existing clusters keep reconciling with the value they already have. Moving it to `spec.backend` does not roll pods.

@@ -1940,8 +1940,9 @@ spec:
                   hosts for multi-home
                 type: object
               hostpathPrefix:
-                description: 'Deprecated: use stateStorage.hostPath.prefix. Rejected
-                  on create and on spec updates.'
+                description: |-
+                  Deprecated: use stateStorage.emptyDir. Rejected on create and on spec updates.
+                  An existing AIStore can migrate from hostPath to emptyDir.
                 type: string
               imagePullSecrets:
                 description: |-
@@ -3968,8 +3969,10 @@ spec:
                     type: object
                   hostPath:
                     description: |-
+                      Deprecated: use stateStorage.emptyDir.
                       HostPath stores AIStore state in directories on each host.
                       Setting it requires the `use` verb on `aistores/privileged`.
+                      An existing AIStore can migrate from hostPath to emptyDir.
                     properties:
                       prefix:
                         description: Prefix is the path on each host used for AIStore

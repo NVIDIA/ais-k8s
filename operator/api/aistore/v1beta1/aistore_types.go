@@ -227,8 +227,10 @@ type StateEmptyDirConfig struct{}
 // Exactly one of HostPath, PVC, or EmptyDir must be set.
 // +kubebuilder:validation:XValidation:rule="[has(self.hostPath), has(self.pvc), has(self.emptyDir)].filter(x, x).size() == 1",message="exactly one of hostPath, pvc, or emptyDir must be set"
 type StateStorage struct {
+	// Deprecated: use stateStorage.emptyDir.
 	// HostPath stores AIStore state in directories on each host.
 	// Setting it requires the `use` verb on `aistores/privileged`.
+	// An existing AIStore can migrate from hostPath to emptyDir.
 	// +optional
 	HostPath *StateHostPathConfig `json:"hostPath,omitempty"`
 	// PVC stores AIStore state in dynamically provisioned volumes.
@@ -408,7 +410,8 @@ type AIStoreSpec struct {
 
 	// +optional
 	StateStorage *StateStorage `json:"stateStorage,omitempty"`
-	// Deprecated: use stateStorage.hostPath.prefix. Rejected on create and on spec updates.
+	// Deprecated: use stateStorage.emptyDir. Rejected on create and on spec updates.
+	// An existing AIStore can migrate from hostPath to emptyDir.
 	// +optional
 	HostpathPrefix *string `json:"hostpathPrefix,omitempty"`
 	// Deprecated: use stateStorage.pvc.storageClass. Rejected on create and on spec updates.
@@ -1098,7 +1101,7 @@ func (ais *AIStore) GetLogSidecarResources() *corev1.ResourceRequirements {
 func (s *AIStoreSpec) DeprecatedStateStorageMessages() []string {
 	var msgs []string
 	if s.HostpathPrefix != nil {
-		msgs = append(msgs, "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.hostPath.prefix")
+		msgs = append(msgs, "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.emptyDir")
 	}
 	if s.StateStorageClass != nil {
 		msgs = append(msgs, "spec.stateStorageClass is no longer accepted, use spec.stateStorage.pvc.storageClass")

@@ -153,6 +153,9 @@ func (ais *AIStore) validateAuthConfig() (admission.Warnings, error) {
 // validateDeprecatedFields warns on spec fields that are slated for removal.
 func (ais *AIStore) validateDeprecatedFields() (admission.Warnings, error) {
 	warnings := ais.Spec.DeprecatedStateStorageMessages()
+	if ais.Spec.StateStorage != nil && ais.Spec.StateStorage.HostPath != nil {
+		warnings = append(warnings, "spec.stateStorage.hostPath is deprecated, use spec.stateStorage.emptyDir")
+	}
 	warnings = append(warnings, ais.Spec.DeprecatedPortMessages()...)
 	warnings = append(warnings, ais.Spec.DeprecatedBackendMessages()...)
 	if ais.Spec.NetAttachment != nil {

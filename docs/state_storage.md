@@ -7,6 +7,9 @@ This was done in part because [local volumes in K8s](https://kubernetes.io/docs/
 The host directory is configurable with `stateStorage.hostPath.prefix` in the AIS spec.
 Setting `stateStorage.hostPath` requires the `use` verb on `aistores/privileged`. See [privileged access](privileged_access.md).
 
+> **Deprecated:** `stateStorage.hostPath` is deprecated. Use `stateStorage.emptyDir`.
+> Existing clusters keep working. See [Migrate from hostPath to emptyDir](#migrate-from-hostpath-to-emptydir).
+
 There are a few drawbacks to using [hostPath volumes](https://kubernetes.io/docs/concepts/storage/volumes/#hostpath). 
 First, there are additional security risks, as detailed in the prior link, because of the access to the host filesystem. 
 Cleanup of the files on the host also presented some challenges, which become more pressing with the development of simpler [deployment with Helm](../helm/README.md).  
@@ -58,6 +61,27 @@ Use `stateStorage.emptyDir` or `stateStorage.pvc` to avoid this.
 
 With `stateStorage.hostPath`, the `shutdownCluster` option is also disabled.
 After a full restart, a proxy that comes back on a different node can fail to start.
+
+## Migrate from hostPath to emptyDir
+
+`stateStorage.hostPath` is deprecated. 
+It does not tie an AIS pod to a specific host.
+A rescheduled pod can pick up the state of another pod, which is worse than `emptyDir`, where the pod rebuilds its state from the current cluster.
+
+To migrate a running cluster, replace `stateStorage.hostPath` with `stateStorage.emptyDir` in the AIS spec:
+
+```yaml
+spec:
+  stateStorage:
+    emptyDir: {}
+```
+
+The operator rolls the proxy and target pods one at a time.
+Each pod rejoins the cluster and syncs its state from the primary proxy, so the cluster UUID and the data stay the same.
+The `emptyDir` [limitations](#limitations) apply after the migration.
+
+The operator does not delete the old state directories from the hosts.
+Remove the directory set by `stateStorage.hostPath.prefix` on each node when you no longer need it.
 
 ## Node Affinity
 
