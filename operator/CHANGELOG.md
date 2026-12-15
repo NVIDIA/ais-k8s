@@ -8,7 +8,7 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ---
 
-## Unreleased
+## v4.6.0
 
 >**IMPORTANT**: Clusters using data volumes with `useHostPath` that already run a post-v5.2 AIStore build with pod-derived IDs must redeploy.
 > See [Compatibility](../docs/COMPATIBILITY.md#pod-derived-node-ids-and-host-path-data-mounts).

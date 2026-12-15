@@ -1,4 +1,4 @@
-DEFAULT_VERSION = 4.5.0
+DEFAULT_VERSION = 4.6.0
 DEFAULT_IMG_REPOSITORY = docker.io/aistorage/ais-operator
 # Strip optional leading v; empty when VERSION is unset
 VERSION_BASE = $(patsubst v%,%,$(VERSION))
