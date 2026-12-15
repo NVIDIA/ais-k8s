@@ -12,8 +12,8 @@ metadata:
   {{- end }}
 spec:
   size: {{ .Values.size }}
-  configToUpdate:
     {{- if eq .Values.protocol "https" }}
+  configToUpdate:
       {{- $baseConfig := default (dict) .Values.configToUpdate }}
       {{- $userHTTP := (dig "net" "http" dict $baseConfig) }}
       {{- $httpsDefaults := dict
@@ -35,6 +35,7 @@ spec:
       {{- toYaml (merge (dict "net" $mergedNet) (omit $baseConfig "net")) | nindent 4 }}
     {{- else }}
       {{- with .Values.configToUpdate }}
+  configToUpdate:
       {{- toYaml . | nindent 4 }}
       {{- end }}
     {{- end }}
