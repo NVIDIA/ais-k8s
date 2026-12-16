@@ -28,7 +28,7 @@ Before the operator shrinks the StatefulSet, it takes those targets out of the A
 
 With `decommission` or `safe_decommission`, the operator removes the outgoing targets in four steps:
 
-1. It puts the targets in maintenance, which starts a rebalance that moves their data onto the remaining targets.
+1. It puts the targets in maintenance, which starts a [rebalance](https://github.com/NVIDIA/aistore/blob/main/docs/rebalance.md) that moves their data onto the remaining targets.
 2. It waits for AIS to set the post-rebalance flag on each target, which AIS sets only once the rebalance succeeds.
 3. It decommissions the targets and marks each pod with the `aistore.nvidia.com/decommissioned` annotation.
 4. Once the targets have left the cluster map, it shrinks the StatefulSet.
