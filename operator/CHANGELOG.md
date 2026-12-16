@@ -45,6 +45,12 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
   - The webhook warns on create and on spec updates. The CRD rejects a spec that sets both a deprecated field and its replacement.
   - Existing clusters keep reconciling with the value they already have. Moving it to `spec.backend` does not roll pods.
 
+### Acknowledgments
+
+- Thanks to **Brian Taylor** ([@brianwtaylor](https://github.com/brianwtaylor)) for reporting the following resource ownership issues:
+  - Cleanup of an `AIStore` deleted the `ServiceAccount`, `Role`, and `RoleBinding` at its derived names, even when the `AIStore` did not control them ([1d0997a2](https://github.com/NVIDIA/ais-k8s/commit/1d0997a2))
+  - The operator could have cert-manager replace a TLS `Secret` it did not control ([0afdefb6](https://github.com/NVIDIA/ais-k8s/commit/0afdefb6))
+
 ---
 
 ## v4.5.0
