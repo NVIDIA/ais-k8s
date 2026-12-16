@@ -90,7 +90,7 @@ install_yq() {
     esac
     local url="https://github.com/mikefarah/yq/releases/download/${YQ_VERSION}/yq_linux_${arch}"
     echo "Installing yq ${YQ_VERSION} (${arch})..."
-    curl -fsSL "$url" -o /usr/local/bin/yq
+    curl -fsSL --retry 5 "$url" -o /usr/local/bin/yq
     chmod +x /usr/local/bin/yq
 }
 
