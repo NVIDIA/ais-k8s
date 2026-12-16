@@ -409,15 +409,8 @@ type AIStoreSpec struct {
 	LogSidecar *LogSidecarSpec `json:"logSidecar"`
 
 	// +optional
-	StateStorage *StateStorage `json:"stateStorage,omitempty"`
-	// Deprecated: use stateStorage.emptyDir. Rejected on create and on spec updates.
-	// An existing AIStore can migrate from hostPath to emptyDir.
-	// +optional
-	HostpathPrefix *string `json:"hostpathPrefix,omitempty"`
-	// Deprecated: use stateStorage.pvc.storageClass. Rejected on create and on spec updates.
-	// +optional
-	StateStorageClass *string         `json:"stateStorageClass,omitempty"`
-	ConfigToUpdate    *ConfigToUpdate `json:"configToUpdate,omitempty"`
+	StateStorage   *StateStorage   `json:"stateStorage,omitempty"`
+	ConfigToUpdate *ConfigToUpdate `json:"configToUpdate,omitempty"`
 
 	// IssuerCAConfigMap is the name of a ConfigMap containing the CA certificate bundle
 	// for verifying OIDC issuer certificates. When set, the ConfigMap will be mounted
@@ -1098,34 +1091,16 @@ func (ais *AIStore) GetLogSidecarResources() *corev1.ResourceRequirements {
 	return ais.Spec.LogSidecar.Resources
 }
 
-// DeprecatedStateStorageMessages returns a message for each deprecated state storage option set.
-func (s *AIStoreSpec) DeprecatedStateStorageMessages() []string {
-	var msgs []string
-	if s.HostpathPrefix != nil {
-		msgs = append(msgs, "spec.hostpathPrefix is no longer accepted, use spec.stateStorage.emptyDir")
-	}
-	if s.StateStorageClass != nil {
-		msgs = append(msgs, "spec.stateStorageClass is no longer accepted, use spec.stateStorage.pvc.storageClass")
-	}
-	return msgs
-}
-
 func (s *AIStoreSpec) StateStoragePVCStorageClass() *string {
-	if s.StateStorage != nil {
-		if s.StateStorage.PVC != nil {
-			return &s.StateStorage.PVC.StorageClass
-		}
-		return nil
+	if s.StateStorage != nil && s.StateStorage.PVC != nil {
+		return &s.StateStorage.PVC.StorageClass
 	}
-	return s.StateStorageClass
+	return nil
 }
 
 func (s *AIStoreSpec) StateStorageHostPathPrefix() *string {
 	if s.StateStorage != nil && s.StateStorage.HostPath != nil {
 		return &s.StateStorage.HostPath.Prefix
-	}
-	if s.StateStorage == nil && s.StateStorageClass == nil {
-		return s.HostpathPrefix
 	}
 	return nil
 }

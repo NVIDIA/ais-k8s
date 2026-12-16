@@ -35,12 +35,10 @@ func TestUsesStateEmptyDir(t *testing.T) {
 
 func TestStateStorageAccessors(t *testing.T) {
 	tests := []struct {
-		name           string
-		stateStorage   *StateStorage
-		hostpathPrefix *string
-		storageClass   *string
-		wantHostPath   *string
-		wantClass      *string
+		name         string
+		stateStorage *StateStorage
+		wantHostPath *string
+		wantClass    *string
 	}{
 		{
 			name:         "stateStorage hostPath",
@@ -56,37 +54,12 @@ func TestStateStorageAccessors(t *testing.T) {
 			name:         "stateStorage emptyDir resolves to neither",
 			stateStorage: &StateStorage{EmptyDir: &StateEmptyDirConfig{}},
 		},
-		{
-			name:           "deprecated hostpathPrefix",
-			hostpathPrefix: aisapc.Ptr("/mnt"),
-			wantHostPath:   aisapc.Ptr("/mnt"),
-		},
-		{
-			name:         "deprecated stateStorageClass",
-			storageClass: aisapc.Ptr("my-sc"),
-			wantClass:    aisapc.Ptr("my-sc"),
-		},
-		{
-			name:           "deprecated stateStorageClass wins over hostpathPrefix",
-			hostpathPrefix: aisapc.Ptr("/mnt"),
-			storageClass:   aisapc.Ptr("my-sc"),
-			wantClass:      aisapc.Ptr("my-sc"),
-		},
-		{
-			name:           "stateStorage wins over deprecated options",
-			stateStorage:   &StateStorage{EmptyDir: &StateEmptyDirConfig{}},
-			hostpathPrefix: aisapc.Ptr("/mnt"),
-			storageClass:   aisapc.Ptr("my-sc"),
-		},
+		{name: "unset stateStorage resolves to neither"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			RegisterTestingT(t)
-			spec := AIStoreSpec{
-				StateStorage:      tt.stateStorage,
-				HostpathPrefix:    tt.hostpathPrefix,
-				StateStorageClass: tt.storageClass,
-			}
+			spec := AIStoreSpec{StateStorage: tt.stateStorage}
 			Expect(spec.StateStorageHostPathPrefix()).To(Equal(tt.wantHostPath))
 			Expect(spec.StateStoragePVCStorageClass()).To(Equal(tt.wantClass))
 		})
@@ -95,11 +68,9 @@ func TestStateStorageAccessors(t *testing.T) {
 
 func TestValidateStateStorage(t *testing.T) {
 	tests := []struct {
-		name           string
-		stateStorage   *StateStorage
-		hostpathPrefix *string
-		storageClass   *string
-		wantErr        bool
+		name         string
+		stateStorage *StateStorage
+		wantErr      bool
 	}{
 		{
 			name:         "only emptyDir is valid",
@@ -134,19 +105,6 @@ func TestValidateStateStorage(t *testing.T) {
 			wantErr:      true,
 		},
 		{
-			name:           "deprecated hostpathPrefix alone is valid",
-			hostpathPrefix: aisapc.Ptr("/mnt"),
-		},
-		{
-			name:         "deprecated stateStorageClass alone is valid",
-			storageClass: aisapc.Ptr("my-sc"),
-		},
-		{
-			name:           "both deprecated options together are valid",
-			hostpathPrefix: aisapc.Ptr("/mnt"),
-			storageClass:   aisapc.Ptr("my-sc"),
-		},
-		{
 			name:    "no state storage at all errors",
 			wantErr: true,
 		},
@@ -156,8 +114,6 @@ func TestValidateStateStorage(t *testing.T) {
 			RegisterTestingT(t)
 			ais := &AIStore{}
 			ais.Spec.StateStorage = tt.stateStorage
-			ais.Spec.HostpathPrefix = tt.hostpathPrefix
-			ais.Spec.StateStorageClass = tt.storageClass
 			warns, err := ais.validateStateStorage()
 			if tt.wantErr {
 				Expect(err).To(HaveOccurred())

@@ -123,10 +123,6 @@ func (aisw *AIStoreWebhook) validateSpec(ctx context.Context, prev, ais *aisv1.A
 		return warnings, nil
 	}
 
-	if err := validateDeprecatedStateStorage(ais); err != nil {
-		return nil, err
-	}
-
 	if err := validateShutdownStateStorage(prev, ais); err != nil {
 		return nil, err
 	}
@@ -471,25 +467,11 @@ func samePort(a, b intstr.IntOrString) bool {
 	return a.IntValue() == b.IntValue()
 }
 
-// syncEffectiveStateStorage copies the state storage options from ais onto prev when both specs
-// configure the same storage, so a deprecated option can move to spec.stateStorage.
-func syncEffectiveStateStorage(prev, ais *aisv1.AIStore) {
-	prevSpec, spec := &prev.Spec, &ais.Spec
-	if !equality.Semantic.DeepEqual(prevSpec.StateStoragePVCStorageClass(), spec.StateStoragePVCStorageClass()) ||
-		!equality.Semantic.DeepEqual(prevSpec.StateStorageHostPathPrefix(), spec.StateStorageHostPathPrefix()) ||
-		prevSpec.UsesStateEmptyDir() != spec.UsesStateEmptyDir() {
-		return
-	}
-	//nolint:staticcheck // moving the deprecated options must be allowed
-	prevSpec.StateStorage, prevSpec.StateStorageClass, prevSpec.HostpathPrefix = spec.StateStorage, spec.StateStorageClass, spec.HostpathPrefix
-}
-
 // syncEffectiveSpec copies fields from ais onto prev when the change leaves the effective spec
 // unchanged, so a comparison of prev and ais reports only changes in effect.
 func syncEffectiveSpec(prev, ais *aisv1.AIStore) {
 	syncProxyPortUpdates(prev, ais)
 	syncTargetPortUpdates(prev, ais)
-	syncEffectiveStateStorage(prev, ais)
 }
 
 // validateProxyServiceOwnership rejects enabling external access over a non-owned Service.
@@ -584,15 +566,6 @@ func (aisw *AIStoreWebhook) verifyRequiredStorageClasses(ctx context.Context, ai
 		return fmt.Errorf("required storage class '%s' not found", *requiredClass)
 	}
 	return err
-}
-
-// validateDeprecatedStateStorage rejects the state storage options that were replaced by
-// spec.stateStorage.
-func validateDeprecatedStateStorage(ais *aisv1.AIStore) error {
-	if msgs := ais.Spec.DeprecatedStateStorageMessages(); len(msgs) > 0 {
-		return errors.New(strings.Join(msgs, "; "))
-	}
-	return nil
 }
 
 var (

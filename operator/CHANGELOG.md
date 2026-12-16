@@ -8,6 +8,13 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ---
 
+## Unreleased
+
+### Removed
+
+- `spec.hostpathPrefix` and `spec.stateStorageClass`, rejected since v4.0.0. Use `spec.stateStorage.emptyDir` or `spec.stateStorage.pvc`.
+  - Any AIStore cluster deployed with an older operator (<v4.0.0) that still sets these options must update to set `spec.stateStorage` before upgrading to this operator version.
+
 ## v4.6.0
 
 >**IMPORTANT**: Clusters using data volumes with `useHostPath` that already run a post-v5.2 AIStore build with pod-derived IDs must redeploy.

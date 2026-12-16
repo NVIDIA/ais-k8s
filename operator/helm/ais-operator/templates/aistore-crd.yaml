@@ -1940,11 +1940,6 @@ spec:
                 description: Map of primary host to comma-separated string of all hosts
                   for multi-home
                 type: object
-              hostpathPrefix:
-                description: |-
-                  Deprecated: use stateStorage.emptyDir. Rejected on create and on spec updates.
-                  An existing AIStore can migrate from hostPath to emptyDir.
-                type: string
               imagePullSecrets:
                 description: |-
                   ImagePullSecrets is an optional list of references to secrets in the same namespace to pull container images of AIS Daemons
@@ -3996,10 +3991,6 @@ spec:
                 - message: exactly one of hostPath, pvc, or emptyDir must be set
                   rule: '[has(self.hostPath), has(self.pvc), has(self.emptyDir)].filter(x,
                     x).size() == 1'
-              stateStorageClass:
-                description: 'Deprecated: use stateStorage.pvc.storageClass. Rejected
-                  on create and on spec updates.'
-                type: string
               targetSpec:
                 description: Target deployment specification.
                 properties:

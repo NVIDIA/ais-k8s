@@ -65,14 +65,11 @@ func (ais *AIStore) validateSize() (admission.Warnings, error) {
 }
 
 func (ais *AIStore) validateStateStorage() (admission.Warnings, error) {
-	if ais.Spec.StateStorage != nil {
-		if !ais.Spec.hasExactlyOneStateStorageMode() {
-			return nil, errInvalidStateStorage()
-		}
-		return nil, nil
-	}
-	if ais.Spec.StateStorageClass == nil && ais.Spec.HostpathPrefix == nil {
+	if ais.Spec.StateStorage == nil {
 		return nil, errUndefinedStateStorage()
+	}
+	if !ais.Spec.hasExactlyOneStateStorageMode() {
+		return nil, errInvalidStateStorage()
 	}
 	return nil, nil
 }
@@ -152,7 +149,7 @@ func (ais *AIStore) validateAuthConfig() (admission.Warnings, error) {
 
 // validateDeprecatedFields warns on spec fields that are slated for removal.
 func (ais *AIStore) validateDeprecatedFields() (admission.Warnings, error) {
-	warnings := ais.Spec.DeprecatedStateStorageMessages()
+	var warnings admission.Warnings
 	if ais.Spec.StateStorage != nil && ais.Spec.StateStorage.HostPath != nil {
 		warnings = append(warnings, "spec.stateStorage.hostPath is deprecated, use spec.stateStorage.emptyDir")
 	}
