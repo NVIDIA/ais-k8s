@@ -37,8 +37,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook/admission"
 )
 
-const stateStorageDocURL = "https://github.com/NVIDIA/ais-k8s/blob/main/docs/state_storage.md#hostpath-and-pod-derived-node-ids"
-
 // webhooklog is for logging in this package.
 var webhooklog = logf.Log.WithName("aistore-resource")
 
@@ -61,11 +59,7 @@ func (aisw *AIStoreWebhook) ValidateCreate(ctx context.Context, ais *aisv1.AISto
 	if err := validatePodDerivedNodeIDsValue(ais); err != nil {
 		return nil, err
 	}
-	warnings, err := aisw.validateSpec(ctx, nil, ais)
-	if err != nil {
-		return warnings, err
-	}
-	return append(warnings, hostPathStateWarnings(ais)...), nil
+	return aisw.validateSpec(ctx, nil, ais)
 }
 
 // ValidateUpdate implements admission.Validator.
@@ -121,6 +115,10 @@ func (aisw *AIStoreWebhook) validateSpec(ctx context.Context, prev, ais *aisv1.A
 	if prev != nil && equality.Semantic.DeepEqual(&prev.Spec, &ais.Spec) {
 		warnings, _ := ais.ValidateSpec(ctx)
 		return warnings, nil
+	}
+
+	if ais.Spec.UsesStateHostPath() {
+		return nil, errors.New("spec.stateStorage.hostPath is no longer accepted, use spec.stateStorage.emptyDir")
 	}
 
 	if err := validateShutdownStateStorage(prev, ais); err != nil {
@@ -654,6 +652,13 @@ func validateShutdownUpdate(prev, ais *aisv1.AIStore) error {
 	prevCopy, newCopy := prev.DeepCopy(), ais.DeepCopy()
 	syncEffectiveSpec(prevCopy, newCopy)
 	prevSpec, newSpec := &prevCopy.Spec, &newCopy.Spec
+
+	// Allow recovering an older cluster that was shutdown before hostpath was blocked or removed
+	if prevSpec.UsesStateHostPath() && newSpec.UsesStateEmptyDir() {
+		prevSpec.StateStorage = newSpec.StateStorage
+	}
+
+	// Always allow updates to these fields
 	for _, spec := range []*aisv1.AIStoreSpec{prevSpec, newSpec} {
 		spec.ShutdownCluster, spec.CleanupMetadata, spec.CleanupData = nil, nil, nil
 	}
@@ -674,26 +679,15 @@ func validatePodDerivedNodeIDsValue(ais *aisv1.AIStore) error {
 	return fmt.Errorf("annotation %q must be \"true\" when set, got %q", cmn.PodDerivedNodeIDsAnnotation, value)
 }
 
-// validateShutdownStateStorage rejects turning on shutdownCluster with emptyDir or hostPath state storage.
+// validateShutdownStateStorage rejects turning on shutdownCluster with emptyDir state storage.
 func validateShutdownStateStorage(prev, ais *aisv1.AIStore) error {
 	if !ais.ShouldBeShutdown() || (prev != nil && prev.ShouldBeShutdown()) {
 		return nil
 	}
-	if ais.Spec.UsesStateEmptyDir() || ais.Spec.UsesStateHostPath() {
-		return errors.New("shutdownCluster cannot be enabled with emptyDir or hostPath state storage; use stateStorage.pvc")
+	if ais.Spec.UsesStateEmptyDir() {
+		return errors.New("shutdownCluster cannot be enabled with emptyDir; use stateStorage.pvc")
 	}
 	return nil
-}
-
-// hostPathStateWarnings warns when a new cluster gets pod-derived node IDs while keeping proxy state on the host.
-func hostPathStateWarnings(ais *aisv1.AIStore) admission.Warnings {
-	if !ais.Spec.UsesStateHostPath() || ais.HasTargetHostPathMount() {
-		return nil
-	}
-	return admission.Warnings{
-		"pod-derived node IDs are enabled, so a proxy rescheduled onto leftover hostPath state can fail to start. " +
-			"Prefer stateStorage.emptyDir. See " + stateStorageDocURL,
-	}
 }
 
 // validatePodDerivedNodeIDsUpdate rejects a change of the node ID source after the operator first reconciles the AIStore.

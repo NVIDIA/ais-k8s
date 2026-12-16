@@ -57,7 +57,7 @@ Example helm values:
 stateStorage:
   emptyDir: {}
 
-# hostPath
+# hostPath (deprecated, rejected by the operator on create and spec update)
 stateStorage:
   hostPath:
     prefix: /etc/ais

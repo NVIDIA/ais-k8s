@@ -90,8 +90,8 @@ spec:
       size: 5T
       storageClass: ais-local-storage
   stateStorage:
-    hostPath:
-      prefix: "/etc/ais"
+    pvc:
+      storageClass: openebs-hostpath
   nodeImage: "docker.io/aistorage/aisnode:latest"
   initImage: "docker.io/aistorage/ais-init:latest"
   enableExternalLB: false

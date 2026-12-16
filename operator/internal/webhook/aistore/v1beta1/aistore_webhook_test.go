@@ -84,6 +84,20 @@ func TestValidateTargetUpdateTolerations(t *testing.T) {
 	})
 }
 
+func TestValidateSpecRejectsStateStorageHostPath(t *testing.T) {
+	g := NewWithT(t)
+	prev := &aisv1.AIStore{Spec: aisv1.AIStoreSpec{
+		StateStorage: &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}},
+	}}
+	ais := prev.DeepCopy()
+	ais.Spec.Size = aisapc.Ptr[int32](3)
+
+	for _, from := range []*aisv1.AIStore{nil, prev} {
+		_, err := (&AIStoreWebhook{}).validateSpec(context.Background(), from, ais)
+		g.Expect(err).To(MatchError(ContainSubstring("spec.stateStorage.hostPath is no longer accepted, use spec.stateStorage.emptyDir")))
+	}
+}
+
 // An unchanged spec must be admitted even when it would no longer pass validation, so that the
 // operator can still patch metadata on a cluster deployed under an older release.
 func TestValidateSpecUnchangedSpec(t *testing.T) {
@@ -508,6 +522,12 @@ func TestValidateShutdownUpdate(t *testing.T) {
 			ais.Spec.StateStorage = &aisv1.StateStorage{PVC: &aisv1.StatePVCConfig{StorageClass: class}}
 		}
 	}
+	hostPath := func(ais *aisv1.AIStore) {
+		ais.Spec.StateStorage = &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}}
+	}
+	emptyDir := func(ais *aisv1.AIStore) {
+		ais.Spec.StateStorage = &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}
+	}
 
 	tests := []struct {
 		name    string
@@ -576,6 +596,22 @@ func TestValidateShutdownUpdate(t *testing.T) {
 			name:    "changing the state storage class while shut down is rejected",
 			prev:    shutdown(func(*aisv1.AIStore) {}),
 			ais:     shutdown(pvcClass("other-sc")),
+			wantErr: true,
+		},
+		{
+			name: "migrating from hostPath to emptyDir while shut down is allowed",
+			prev: shutdown(hostPath),
+			ais:  shutdown(emptyDir),
+		},
+		{
+			name: "migrating from hostPath to emptyDir while resuming is allowed",
+			prev: shutdown(hostPath),
+			ais:  shutdown(func(ais *aisv1.AIStore) { emptyDir(ais); ais.Spec.ShutdownCluster = aisapc.Ptr(false) }),
+		},
+		{
+			name:    "migrating from pvc to emptyDir while shut down is rejected",
+			prev:    shutdown(func(*aisv1.AIStore) {}),
+			ais:     shutdown(emptyDir),
 			wantErr: true,
 		},
 	}
@@ -648,7 +684,6 @@ func TestValidateShutdownStateStorage(t *testing.T) {
 		return &aisv1.AIStore{Spec: spec}
 	}
 	emptyDir := aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}}
-	hostPath := aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}}}
 	pvc := aisv1.AIStoreSpec{StateStorage: &aisv1.StateStorage{PVC: &aisv1.StatePVCConfig{StorageClass: "my-sc"}}}
 
 	tests := []struct {
@@ -658,17 +693,16 @@ func TestValidateShutdownStateStorage(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "creating emptyDir with shutdown is rejected", ais: withShutdown(emptyDir, true), wantErr: true},
-		{name: "creating hostPath with shutdown is rejected", ais: withShutdown(hostPath, true), wantErr: true},
 		{name: "creating pvc with shutdown is allowed", ais: withShutdown(pvc, true)},
 		{name: "creating emptyDir without shutdown is allowed", ais: withShutdown(emptyDir, false)},
 		{
-			name:    "turning on shutdown with hostPath is rejected",
-			prev:    withShutdown(hostPath, false),
-			ais:     withShutdown(hostPath, true),
+			name:    "turning on shutdown with emptyDir is rejected",
+			prev:    withShutdown(emptyDir, false),
+			ais:     withShutdown(emptyDir, true),
 			wantErr: true,
 		},
-		{name: "updating hostPath that is already shut down is allowed", prev: withShutdown(hostPath, true), ais: withShutdown(hostPath, true)},
-		{name: "turning off shutdown with hostPath is allowed", prev: withShutdown(hostPath, true), ais: withShutdown(hostPath, false)},
+		{name: "updating emptyDir that is already shut down is allowed", prev: withShutdown(emptyDir, true), ais: withShutdown(emptyDir, true)},
+		{name: "turning off shutdown with emptyDir is allowed", prev: withShutdown(emptyDir, true), ais: withShutdown(emptyDir, false)},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(subT *testing.T) {
@@ -682,9 +716,9 @@ func TestValidateShutdownStateStorage(t *testing.T) {
 		})
 	}
 
-	t.Run("validateSpec rejects turning on shutdown with hostPath", func(subT *testing.T) {
+	t.Run("validateSpec rejects turning on shutdown with emptyDir", func(subT *testing.T) {
 		g := NewWithT(subT)
-		_, err := (&AIStoreWebhook{}).validateSpec(context.Background(), withShutdown(hostPath, false), withShutdown(hostPath, true))
+		_, err := (&AIStoreWebhook{}).validateSpec(context.Background(), withShutdown(emptyDir, false), withShutdown(emptyDir, true))
 		g.Expect(err).To(MatchError(ContainSubstring("shutdownCluster cannot be enabled")))
 	})
 }
@@ -720,24 +754,6 @@ func TestValidatePodDerivedNodeIDsUpdate(t *testing.T) {
 	// Removal is allowed with hostPath data mounts, but adding the annotation is not.
 	g.Expect(validatePodDerivedNodeIDsUpdate(withHostPath(newAISWithNodeIDs(ready, "true")), withHostPath(newAISWithNodeIDs(ready, "")))).To(Succeed())
 	g.Expect(validatePodDerivedNodeIDsUpdate(withHostPath(newAISWithNodeIDs(ready, "")), withHostPath(newAISWithNodeIDs(ready, "true")))).ToNot(Succeed())
-}
-
-func TestHostPathStateWarnings(t *testing.T) {
-	state := func(s *aisv1.StateStorage, hostPathMount bool) *aisv1.AIStore {
-		ais := &aisv1.AIStore{Spec: aisv1.AIStoreSpec{StateStorage: s}}
-		if hostPathMount {
-			ais.Spec.TargetSpec.Mounts = []aisv1.Mount{{UseHostPath: aisapc.Ptr(true)}}
-		}
-		return ais
-	}
-	hostPath := &aisv1.StateStorage{HostPath: &aisv1.StateHostPathConfig{Prefix: "/mnt"}}
-	emptyDir := &aisv1.StateStorage{EmptyDir: &aisv1.StateEmptyDirConfig{}}
-
-	g := NewWithT(t)
-	g.Expect(hostPathStateWarnings(state(hostPath, false))).To(ConsistOf(
-		And(ContainSubstring("pod-derived node IDs"), ContainSubstring("stateStorage.emptyDir"), ContainSubstring(stateStorageDocURL))))
-	g.Expect(hostPathStateWarnings(state(emptyDir, false))).To(BeEmpty())
-	g.Expect(hostPathStateWarnings(state(hostPath, true))).To(BeEmpty())
 }
 
 func TestValidateTargetUpdateToScaleDownMode(t *testing.T) {

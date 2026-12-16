@@ -334,11 +334,11 @@ func errInvalidDaemonSize(size int32, daeType string) error {
 }
 
 func errUndefinedStateStorage() error {
-	return fmt.Errorf("AIS spec does not define stateStorage. Set stateStorage.hostPath, stateStorage.pvc, or stateStorage.emptyDir")
+	return fmt.Errorf("AIS spec does not define stateStorage. Set stateStorage.pvc or stateStorage.emptyDir")
 }
 
 func errInvalidStateStorage() error {
-	return fmt.Errorf("AIStore spec.stateStorage must define exactly one of hostPath, pvc, or emptyDir")
+	return fmt.Errorf("AIStore spec.stateStorage must define exactly one of pvc or emptyDir")
 }
 
 func errUndefinedNodeSelector(spec string) error {

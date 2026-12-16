@@ -227,9 +227,8 @@ type StateEmptyDirConfig struct{}
 // Exactly one of HostPath, PVC, or EmptyDir must be set.
 // +kubebuilder:validation:XValidation:rule="[has(self.hostPath), has(self.pvc), has(self.emptyDir)].filter(x, x).size() == 1",message="exactly one of hostPath, pvc, or emptyDir must be set"
 type StateStorage struct {
-	// Deprecated: use stateStorage.emptyDir.
+	// Deprecated: use stateStorage.emptyDir. Rejected on create and on spec updates.
 	// HostPath stores AIStore state in directories on each host.
-	// Setting it requires the `use` verb on `aistores/privileged`.
 	// An existing AIStore can migrate from hostPath to emptyDir.
 	// +optional
 	HostPath *StateHostPathConfig `json:"hostPath,omitempty"`

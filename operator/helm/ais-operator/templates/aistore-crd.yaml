@@ -3961,9 +3961,8 @@ spec:
                     type: object
                   hostPath:
                     description: |-
-                      Deprecated: use stateStorage.emptyDir.
+                      Deprecated: use stateStorage.emptyDir. Rejected on create and on spec updates.
                       HostPath stores AIStore state in directories on each host.
-                      Setting it requires the `use` verb on `aistores/privileged`.
                       An existing AIStore can migrate from hostPath to emptyDir.
                     properties:
                       prefix:

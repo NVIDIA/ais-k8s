@@ -366,7 +366,7 @@ var _ = Describe("AIStore", func() {
 				Entry(
 					"stateStorage without a mode",
 					AIStore{Spec: AIStoreSpec{Size: aisapc.Ptr[int32](1), StateStorage: &StateStorage{}}},
-					"stateStorage must define exactly one of hostPath, pvc, or emptyDir",
+					"stateStorage must define exactly one of pvc or emptyDir",
 				),
 				Entry(
 					"invalid proxy serviceSpec",

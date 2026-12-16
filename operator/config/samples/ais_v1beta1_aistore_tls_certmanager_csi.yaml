@@ -74,11 +74,11 @@ spec:
       http:
         use_https: true
 
-  nodeImage: "docker.io/aistorage/aisnode:v3.25"
-  initImage: "docker.io/aistorage/ais-init:v3.25"
+  nodeImage: "docker.io/aistorage/aisnode:v5.2"
+  initImage: "docker.io/aistorage/ais-init:v5.2"
   stateStorage:
-    hostPath:
-      prefix: "/etc/ais"
+    pvc:
+      storageClass: openebs-hostpath
   logsDir:
   tls:
     certificate:

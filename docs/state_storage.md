@@ -4,11 +4,12 @@ Each of the AIS nodes running in a K8s cluster uses a small amount of local pers
 
 In the past, this was **always** expected to mount to a directory on the host.
 This was done in part because [local volumes in K8s](https://kubernetes.io/docs/concepts/storage/volumes/#local) do not support [dynamic provisioning](https://kubernetes.io/docs/concepts/storage/dynamic-provisioning/), which allows for volumes to be created for each AIS node as the AIS statefulsets scale.
-The host directory is configurable with `stateStorage.hostPath.prefix` in the AIS spec.
+
+Operator versions up to v4.6.0 allow configuring the host directory with `stateStorage.hostPath.prefix` in the AIS spec.
 Setting `stateStorage.hostPath` requires the `use` verb on `aistores/privileged`. See [privileged access](privileged_access.md).
 
-> **Deprecated:** `stateStorage.hostPath` is deprecated. Use `stateStorage.emptyDir`.
-> Existing clusters keep working. See [Migrate from hostPath to emptyDir](#migrate-from-hostpath-to-emptydir).
+> **Deprecated:** `stateStorage.hostPath` is deprecated. The webhook rejects it on create and on spec updates. Use `stateStorage.emptyDir`.
+> Existing clusters keep working while the spec does not change. See [Migrate from hostPath to emptyDir](#migrate-from-hostpath-to-emptydir).
 
 There are a few drawbacks to using [hostPath volumes](https://kubernetes.io/docs/concepts/storage/volumes/#hostpath). 
 First, there are additional security risks, as detailed in the prior link, because of the access to the host filesystem. 
@@ -17,12 +18,16 @@ We needed to implement a k8s job to scan nodes for leftover directories to preve
 Test runners also slowly built up data without their own cleanup job (which would be more complicated, due to multiple deployments on the same cluster, parallel runs, etc.).
 
 This all leads to the introduction of `stateStorage.pvc.storageClass` as the recommended alternative over `stateStorage.hostPath.prefix`.
-`stateStorage.pvc.storageClass` can be set to any local storage class that supports dynamic provisioning. Some options we've tested are the [Rancher Local Path Provisioner](https://github.com/rancher/local-path-provisioner) and [OpenEBS Local Storage](https://openebs.io/docs/concepts/data-engines/localstorage).
+`stateStorage.pvc.storageClass` can be set to any local storage class that supports dynamic provisioning. 
+Some options we've tested are the [Rancher Local Path Provisioner](https://github.com/rancher/local-path-provisioner) and [OpenEBS Local Storage](https://openebs.io/docs/concepts/data-engines/localstorage).
 
 When `stateStorage.pvc.storageClass` is set to a compatible storage class, the operator will automatically configure a _dynamic_ local volume.
 This simplifies volume management in our StatefulSets, as volumes are automatically created and deleted according to the required persistent volume claims (PVCs).
 
 ## emptyDir
+
+Until AIStore 5.3 is released, we recommend `stateStorage.pvc` over `stateStorage.emptyDir`.
+`stateStorage.emptyDir` will be the long-term option, once [pod-derived node IDs](../operator/README.md#stable-node-ids) are consistently available.
 
 `stateStorage.emptyDir` stores state in an ephemeral [emptyDir volume](https://kubernetes.io/docs/concepts/storage/volumes/#emptydir).
 These volumes and their data are deleted when the pod is deleted or removed from a node for any reason.  
@@ -64,8 +69,8 @@ After a full restart, a proxy that comes back on a different node can fail to st
 
 ## Migrate from hostPath to emptyDir
 
-`stateStorage.hostPath` is deprecated. 
-It does not tie an AIS pod to a specific host.
+`stateStorage.hostPath` is deprecated and rejected on create and on spec updates.
+`stateStorage.hostPath` does not tie an AIS pod to a specific host.
 A rescheduled pod can pick up the state of another pod, which is worse than `emptyDir`, where the pod rebuilds its state from the current cluster.
 
 To migrate a running cluster, replace `stateStorage.hostPath` with `stateStorage.emptyDir` in the AIS spec:
@@ -79,6 +84,9 @@ spec:
 The operator rolls the proxy and target pods one at a time.
 Each pod rejoins the cluster and syncs its state from the primary proxy, so the cluster UUID and the data stay the same.
 The `emptyDir` [limitations](#limitations) apply after the migration.
+
+An existing cluster cannot migrate to `stateStorage.pvc`, because a StatefulSet cannot change its volume claim templates.
+If the state must survive a restart of all pods, [redeploy](redeployment.md) the cluster with `stateStorage.pvc` and a local storage class instead of migrating to `emptyDir`.
 
 The operator does not delete the old state directories from the hosts.
 Remove the directory set by `stateStorage.hostPath.prefix` on each node when you no longer need it.
