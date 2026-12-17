@@ -15,10 +15,12 @@ logSidecar:
   image:
     name: docker.io/aistorage/ais-logs
     tag: v1.2
+# `cloud` is deprecated, use `backend`.
 cloud:
   awsSecretName:
   gcpSecretName:
   ociSecretName:
+backend:
 configToUpdate:
 shutdownCluster: false
 cleanupData: false

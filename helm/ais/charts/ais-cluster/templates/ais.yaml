@@ -259,6 +259,10 @@ spec:
   ociSecretName: {{ . }}
   {{- end }}
   {{- end }}
+  {{- with .Values.backend }}
+  backend:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
   {{- with .Values.authNSecretName }}
   authNSecretName: {{ . }}
   {{- end }}

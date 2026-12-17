@@ -303,7 +303,7 @@
     },
     "cloud": {
       "type": ["object", "null"],
-      "description": "Optional cloud secrets for backend providers.",
+      "description": "Deprecated by operator >= 4.6.0 and required by earlier versions. Use backend.<provider>.secretName.",
       "properties": {
         "awsSecretName": {
           "type": ["string", "null"],
@@ -321,6 +321,49 @@
           "examples": ["oci-creds"]
         }
       }
+    },
+    "backend": {
+      "type": ["object", "null"],
+      "description": "Remote storage backends. An empty provider block enables that backend. Requires operator >= 4.6.0.",
+      "properties": {
+        "aws": {
+          "type": "object",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of Kubernetes secret for AWS credentials.",
+              "examples": ["aws-creds"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "gcp": {
+          "type": "object",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of Kubernetes secret for GCP credentials.",
+              "examples": ["gcp-creds"]
+            }
+          },
+          "additionalProperties": false
+        },
+        "oci": {
+          "type": "object",
+          "properties": {
+            "secretName": {
+              "type": "string",
+              "minLength": 1,
+              "description": "Name of Kubernetes secret for OCI credentials.",
+              "examples": ["oci-creds"]
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
     },
     "apiMode": {
       "type": ["string", "null"],

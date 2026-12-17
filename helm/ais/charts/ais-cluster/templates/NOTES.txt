@@ -21,6 +21,9 @@ WARNING: The value `hostpathPrefix` is rejected by operator >= 4.0.0 on cluster 
 {{- if .Values.stateStorageClass }}
 WARNING: The value `stateStorageClass` is rejected by operator >= 4.0.0 on cluster creation and on any spec update. Use `stateStorage.pvc.storageClass`.
 {{- end }}
+{{- if or (.Values.cloud).awsSecretName (.Values.cloud).gcpSecretName (.Values.cloud).ociSecretName }}
+WARNING: The `cloud` values are deprecated by operator >= 4.6.0 and required by earlier versions. Use `backend.<provider>.secretName`.
+{{- end }}
 {{- /* Keep these defaults in sync with the servicePort defaults in values.yaml. */}}
 {{- with (.Values.proxySpec).servicePort }}
 {{- if ne (toString .) "51080" }}
