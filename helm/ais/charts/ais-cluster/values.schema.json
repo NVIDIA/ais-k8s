@@ -413,7 +413,7 @@
     },
     "stateStorage": {
       "type": ["object", "null"],
-      "description": "AIStore state storage configuration. Exactly one of hostPath, pvc, or emptyDir should be set.",
+      "description": "AIStore state storage configuration. Exactly one of pvc or emptyDir should be set.",
       "allOf": [
         {
           "if": {
@@ -446,6 +446,7 @@
       "properties": {
         "hostPath": {
           "type": "object",
+          "description": "Deprecated in operator 4.6.0 and rejected in operator 5.0.0. Use pvc or emptyDir.",
           "properties": {
             "prefix": {
               "type": "string",
@@ -472,16 +473,6 @@
           "additionalProperties": false
         }
       }
-    },
-    "hostpathPrefix": {
-      "type": ["string", "null"],
-      "description": "Rejected by operator >= 4.0.0 on cluster creation and on any spec update. Use stateStorage.hostPath.prefix.",
-      "examples": ["/etc/ais"]
-    },
-    "stateStorageClass": {
-      "type": ["string", "null"],
-      "description": "Rejected by operator >= 4.0.0 on cluster creation and on any spec update. Use stateStorage.pvc.storageClass.",
-      "examples": ["local-path"]
     },
     "cleanupData": {
       "type": "boolean",

@@ -35,18 +35,6 @@ value. Renders nothing when no entry is left.
 {{- end -}}
 
 {{/*
-Return the effective state storage class used for validation.
-*/}}
-{{- define "ais-cluster.stateStorageClass" -}}
-{{- $storageClass := .Values.stateStorageClass | default "" -}}
-{{- $stateStorage := .Values.stateStorage | default dict -}}
-{{- if hasKey $stateStorage "pvc" -}}
-  {{- $storageClass = dig "pvc" "storageClass" "" $stateStorage -}}
-{{- end -}}
-{{- $storageClass -}}
-{{- end -}}
-
-{{/*
 Render state storage on the AIStore spec. Renders nothing when no state storage
 value is set.
 */}}
@@ -56,13 +44,8 @@ value is set.
 {{- range $mode := list "hostPath" "pvc" "emptyDir" -}}
 {{- if hasKey $stateStorage $mode }}{{- $_ := set $modes $mode (get $stateStorage $mode) }}{{- end -}}
 {{- end -}}
-{{- $legacy := dict -}}
-{{- with .Values.hostpathPrefix }}{{- $_ := set $legacy "hostpathPrefix" . }}{{- end -}}
-{{- with .Values.stateStorageClass }}{{- $_ := set $legacy "stateStorageClass" . }}{{- end -}}
 {{- if $modes -}}
 {{- dict "stateStorage" $modes | toYaml -}}
-{{- else if $legacy -}}
-{{- toYaml $legacy -}}
 {{- end -}}
 {{- end -}}
 
@@ -71,7 +54,7 @@ Validate that the state storage class exists. Requires cluster access, so this
 is skipped during templating (e.g. `helm template`).
 */}}
 {{- define "ais-cluster.validateStateStorageClass" -}}
-{{- $stateStorageClass := include "ais-cluster.stateStorageClass" . -}}
+{{- $stateStorageClass := dig "pvc" "storageClass" "" (.Values.stateStorage | default dict) -}}
 {{- if $stateStorageClass }}
 {{- $hasClusterAccess := (lookup "v1" "Node" "" "").items }}
 {{- if $hasClusterAccess }}

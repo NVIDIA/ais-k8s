@@ -15,12 +15,6 @@ WARNING: The value `proxyLB` is deprecated. With operator >= 3.1.0, set `proxySp
 {{- if .Values.clusterDomain }}
 WARNING: The value `clusterDomain` was removed in operator 4.0.0 and applies only to earlier versions. Later versions use the cluster domain the operator is configured with or discovers at startup.
 {{- end }}
-{{- if .Values.hostpathPrefix }}
-WARNING: The value `hostpathPrefix` is rejected by operator >= 4.0.0 on cluster creation and on any spec update. Use `stateStorage.hostPath.prefix`.
-{{- end }}
-{{- if .Values.stateStorageClass }}
-WARNING: The value `stateStorageClass` is rejected by operator >= 4.0.0 on cluster creation and on any spec update. Use `stateStorage.pvc.storageClass`.
-{{- end }}
 {{- if or (.Values.cloud).awsSecretName (.Values.cloud).gcpSecretName (.Values.cloud).ociSecretName }}
 WARNING: The `cloud` values are deprecated by operator >= 4.6.0 and required by earlier versions. Use `backend.<provider>.secretName`.
 {{- end }}
