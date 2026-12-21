@@ -10,6 +10,9 @@ We structure this changelog in accordance with [Keep a Changelog](https://keepac
 
 ## Unreleased
 
+>**IMPORTANT**: This release drops support for AIStore releases prior to v5.0.
+> Upgrade your AIStore deployment to at least v5.0, preferably the latest version, before upgrading to this operator version. 
+
 ### Changed
 
 - The `AIStore` webhook rejects `spec.stateStorage.hostPath` on create and on spec updates. Use `spec.stateStorage.emptyDir` or `spec.stateStorage.pvc`.
