@@ -2,8 +2,6 @@
 
 Helm charts for running [aisloader](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md) benchmarks as [Argo Workflows](https://argoproj.github.io/workflows/).
 
-> **Work in progress.** Charts, templates, and usage are subject to change.
-
 This Helmfile manages two releases in the `argo` namespace:
 
 | Release                        | Description                        |
@@ -91,6 +89,8 @@ Resubmit the workflow instead to start a fresh run that checks whether the bucke
 ```bash
 $ argo -n argo resubmit <workflow-name>
 ```
+
+[`samples/`](samples) has configs for a cold-GET run (submitted with `-p listOut=ais://lists/bench.txt -p evict=true`) followed by a warm-GET run on the same bucket.
 
 ## Parameters
 

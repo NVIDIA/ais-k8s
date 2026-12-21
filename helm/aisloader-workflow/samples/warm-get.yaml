@@ -1,0 +1,9 @@
+bucket: s3://bench
+filelist-obj: ais://lists/bench.txt
+loadernum: 4
+numworkers: 256
+pctput: 0
+epochs: 5
+duration: 0s
+cleanup: false
+split-reads: true
