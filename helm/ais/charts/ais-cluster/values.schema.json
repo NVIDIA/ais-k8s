@@ -394,9 +394,9 @@
       "properties": {
         "hostnameMap": {
           "type": "object",
-          "description": "Map node hostnames to the second IP to use.",
+          "description": "Map each node's primary host to a comma-separated list of all its hosts, including the primary.",
           "examples": [
-            { "aistorecpu1004.nsv.sjc11.nvmetal.net": "10.1.2.4" }
+            { "10.1.2.3": "10.1.2.3,10.1.2.4" }
           ]
         },
         "networkAttachment": {

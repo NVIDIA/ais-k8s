@@ -58,9 +58,7 @@ These rules apply to all documentation in the repository, including `docs/` and 
 - Give each fact one home. Before writing, search the existing documentation for it. If it exists, link to its heading instead of copying it.
 - Give each feature that spans several settings, resources, or components its own document. Examples are `docs/tls.md`, `docs/authn.md`, `docs/multihome.md`, and `docs/node_replacement.md`. Other documents summarize it in one or two sentences and link to it.
 - Link every new document from [`docs/README.md`](./docs/README.md). Update the links when a document moves or is removed.
-- Keep long manifests out of the text and link to them instead.
-  - Put custom resource examples, such as `AIStore` and `AIStoreAuth`, in `operator/config/samples/`.
-  - Put other resource or configuration samples in `docs/samples/`.
+- Keep long manifests out of the text and link to them instead. Put custom resource examples, such as `AIStore` and `AIStoreAuth`, in `operator/config/samples/`.
 - Keep documented config fields and values that are still supported. Do not remove a deprecated one. Mark it with a `> **Deprecated:**` note that links to its replacement.
 
 **Style**

@@ -373,24 +373,13 @@ While Lightstep is used in the example for simplicity, AIStore supports exportin
 
 Refer to the [AIStore distributed-tracing](https://github.com/NVIDIA/aistore/blob/main/docs/distributed-tracing.md) doc for more details.
 
-### Locally testing multi-node AIS cluster
+### Multi-node AIS cluster
 
-By default, AIS operator restricts having more than one AIS target per K8s node.
+By default, the AIS operator restricts having more than one AIS target per K8s node.
 In other words, if AIS custom resource spec has a `size` greater than the number of K8s nodes, additional target pods will remain pending until we add a new K8s node.
 
-However, this constraint can be relaxed for local testing using the `disablePodAntiAffinity` property as follows:
-
-```yaml
-# config/samples/ais_v1beta1_aistore.yaml
-apiVersion: ais.nvidia.com/v1beta1
-kind: AIStore
-metadata:
-  name: aistore-sample
-spec:
-  size: 4 # > number of K8s nodes
-  disablePodAntiAffinity: true
-...
-```
+This constraint can be relaxed with `disablePodAntiAffinity` -- see [Multiple Targets Per Node](../docs/multiple_targets_per_node.md).
+This is particularly useful for local testing.
 
 ### Configure Cloud Providers 
 
