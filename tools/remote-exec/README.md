@@ -119,7 +119,7 @@ helm uninstall clean-ais -n kube-system
 | `nodeSelector`     | `{}`                           | Schedule on nodes with matching labels (DaemonSet or Pod). Mutually exclusive with `nodeName`.                                          |
 | `env`              | `[]`                           | Environment variables passed to the script                                                                                              |
 | `image.repository` | `docker.io/aistorage/ais-util` | Container image                                                                                                                         |
-| `image.tag`        | `v4.5`                         | Image tag                                                                                                                               |
+| `image.tag`        | `v5.2`                         | Image tag                                                                                                                               |
 | `image.pullPolicy` | `IfNotPresent`                 | Image pull policy                                                                                                                       |
 | `tolerations`      | `[]`                           | Pod tolerations (e.g. `operator: Exists`)                                                                                               |
 
@@ -144,7 +144,7 @@ workload:
 
 image:
   repository: docker.io/aistorage/ais-util
-  tag: v4.5
+  tag: v5.2
   pullPolicy: IfNotPresent
 
 tolerations:

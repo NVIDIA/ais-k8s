@@ -58,7 +58,7 @@ spec:
     #     external-dns.alpha.kubernetes.io/hostname: authn.ais.example.com
   deployment:
     container:
-      image: docker.io/aistorage/authn:v4.5
+      image: docker.io/aistorage/authn:v5.2
       imagePullPolicy: IfNotPresent
       resources:
         requests:

@@ -80,7 +80,7 @@ The config in AIS should look like this to support lookup:
 
 ```json
 "auth": {
-   "enabled": true,
+   "client_auth_required": true,
    "oidc":  {
       "allowed_iss": ["https://localhost:8443/realms/aistore"],
       "issuer_ca_bundle": "<your dir>/keycloak.crt.pem"
@@ -93,7 +93,7 @@ The public key can be fetched from keycloak
 
 ```json
 "auth": {
-   "enabled": true,
+   "client_auth_required": true,
    "signature": {
       "key": "<pubkey>",
       "method": "rsa",

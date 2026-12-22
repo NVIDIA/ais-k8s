@@ -20,5 +20,5 @@ env:
 
 image:
   repository: docker.io/aistorage/ais-util
-  tag: v4.9
+  tag: v5.2
   pullPolicy: IfNotPresent

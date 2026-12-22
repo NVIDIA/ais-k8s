@@ -6,7 +6,7 @@ workload:
 
 image:
   repository: docker.io/aistorage/ais-util
-  tag: v4.7
+  tag: v5.2
   pullPolicy: IfNotPresent
 
 # Node Doctor is worker-node only. In OKE the managed control plane is not part of

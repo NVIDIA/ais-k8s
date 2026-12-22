@@ -20,7 +20,7 @@ For [RSA public key signature verification](https://github.com/NVIDIA/aistore/bl
 spec:
   configToUpdate:
     auth: 
-      enabled: true
+      client_auth_required: true
       # Static JWT signature configuration -- mutually exclusive with "oidc" option
       signature:
         method: RSA
@@ -33,7 +33,7 @@ spec:
 spec:
   configToUpdate:
     auth: 
-      enabled: true
+      client_auth_required: true
       # Dynamic JWKS lookup for JWT signature validation
       oidc:
         allowed_iss: ["<accessible issuer OIDC discovery URL>"]
@@ -50,7 +50,7 @@ spec:
   authNSecretName: jwt-signing-key
   configToUpdate:
     auth: 
-      enabled: true
+      client_auth_required: true
       signature: 
         method: HMAC
 ```
@@ -116,7 +116,7 @@ Set `tokenPath` to the projected path to tell the operator to reference it inste
 ## Disabling Authentication in an Existing AIStore Deployment
 
 If you have authentication enabled but no longer wish to use it:
-1. Disable the config option in spec by setting `spec.configToUpdate.auth.enabled: false`.
+1. Disable the config option in spec by setting `spec.configToUpdate.auth.client_auth_required: false`.
 1. Remove any referenced `spec.authNSecretName`.
 1. Remove any remaining config under `spec.auth`.
 
@@ -129,5 +129,5 @@ If you have authentication enabled but no longer wish to use it:
 1. Create an [AIStoreAuthProfile](#aistoreauthprofile) for the deployment.
 1. Update the AIS custom resource 
    1. Set `spec.auth.profileRef` to reference the new `AIStoreAuthProfile`.
-   1. Set `spec.configToUpdate.auth.enabled: false` to prevent enabling AIStore-side authentication until the signature validation is configured.  
+   1. Set `spec.configToUpdate.auth.client_auth_required: false` to prevent enabling AIStore-side authentication until the signature validation is configured.  
 1. [Enable authentication validation](#enabling-aistore-authentication).
