@@ -4,7 +4,7 @@ ttlStrategy:
   secondsAfterCompletion: 86400 # 24 hours
 
 images:
-  ais-util: docker.io/aistorage/ais-util:latest
+  ais-util: docker.io/aistorage/ais-util:dev
 
 ais:
   endpoint: https://ais-proxy.ais.svc.cluster.local:51080

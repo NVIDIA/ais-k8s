@@ -1,10 +1,31 @@
-releases:
-  - name: aisloader-graphite
-    namespace: "{{ .Values | get \"namespace\" \"ais\" }}"
-    createNamespace: true
-    chart: ./charts/graphite
+environments:
+  default:
+    values:
+      - argoWorkflows:
+          enabled: true
+          valuesPath: ./config/argo-workflows/default.yaml
+        aisloaderTemplates:
+          valuesPath: ./config/aisloader-templates/default.yaml
+---
+repositories:
+  - name: argo
+    url: https://argoproj.github.io/argo-helm
 
-  - name: aisloader
-    namespace: "{{ .Values | get \"namespace\" \"ais\" }}"
+releases:
+  - name: argo-workflows
+    namespace: "{{ .Values | get \"namespace\" \"argo\" }}"
     createNamespace: true
-    chart: ./charts/benchmark
+    chart: argo/argo-workflows
+    version: 2.0.14
+    condition: argoWorkflows.enabled
+    values:
+      - "{{ .Environment.Values.argoWorkflows | get \"valuesPath\" \"\" }}"
+
+  - name: aisloader-templates
+    namespace: "{{ .Values | get \"namespace\" \"argo\" }}"
+    createNamespace: true
+    chart: ./charts/workflow-templates
+    needs:
+      - "{{ .Values | get \"namespace\" \"argo\" }}/argo-workflows"
+    values:
+      - "{{ .Environment.Values.aisloaderTemplates | get \"valuesPath\" \"\" }}"

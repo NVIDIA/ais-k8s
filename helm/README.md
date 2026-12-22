@@ -9,7 +9,7 @@ This directory contains Helm charts for deploying the following:
 | [AIS](./ais)                      | Templates an AIStore custom resource for defining a cluster                                                                                                                                                                        |
 | [AIS K8s Operator](./operator)    | Installs the AIStore [CustomResourceDefinition](https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/) and deploys the [AIS K8s Operator](../operator/README.md) for reconciling AIStore resources |
 | [AIS authN server](./authn)       | Deploys the beta [AIS Authentication Server](https://github.com/NVIDIA/aistore/blob/main/docs/authn.md)                                                                                                                            |
-| [AIS Loader](./aisloader)         | Deploys the [aisloader](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md) benchmark tool for testing cluster performance                                                                                              |
+| [AIS Loader](./aisloader)         | Runs distributed [aisloader](https://github.com/NVIDIA/aistore/blob/main/docs/aisloader.md) benchmarks as [Argo Workflows](https://argoproj.github.io/workflows/)                                                                  |
 | [Issuer](./issuer)                | Creates a simple [cert-manager SelfSigned](https://cert-manager.io/docs/configuration/selfsigned/) `ClusterIssuer` or namespaced `Issuer`                                                                                          |
 
 ## Prerequisites

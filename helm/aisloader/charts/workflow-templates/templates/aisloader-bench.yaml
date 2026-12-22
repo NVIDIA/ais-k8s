@@ -3,7 +3,7 @@ kind: WorkflowTemplate
 metadata:
   name: aisloader-bench
   labels:
-    app.kubernetes.io/name: aisloader-workflow
+    app.kubernetes.io/name: aisloader
     app.kubernetes.io/instance: {{ .Release.Name }}
 spec:
   serviceAccountName: {{ .Values.serviceAccountName }}
@@ -28,12 +28,12 @@ spec:
         enum: ["false", "true"]
       # Object URI prefix to write the stats to, e.g. ais://stats/mixed.
       - name: statsPrefix
-  {{- with include "aisloader-workflow-templates.volumes" . }}
+  {{- with include "aisloader-templates.volumes" . }}
   volumes:
     {{- . | trim | nindent 4 }}
   {{- end }}
   templateDefaults:
-    {{- include "aisloader-workflow-templates.templateDefaults" . | trim | nindent 4 }}
+    {{- include "aisloader-templates.templateDefaults" . | trim | nindent 4 }}
   templates:
     - name: main
       steps:
@@ -93,7 +93,7 @@ spec:
     - name: validate
       inputs:
         artifacts:
-          {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
+          {{- include "aisloader-templates.configArtifact" . | nindent 10 }}
       container:
         image: {{ index .Values.images "ais-util" }}
         command: [aisloader]
@@ -149,7 +149,7 @@ spec:
     - name: list
       inputs:
         artifacts:
-          {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
+          {{- include "aisloader-templates.configArtifact" . | nindent 10 }}
       container:
         image: {{ index .Values.images "ais-util" }}
         command: [aisloader]
@@ -181,7 +181,7 @@ spec:
           - name: fileListObj
           - name: cleanup
         artifacts:
-          {{- include "aisloader-workflow-templates.configArtifact" . | nindent 10 }}
+          {{- include "aisloader-templates.configArtifact" . | nindent 10 }}
       {{- with .Values.benchmark.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
@@ -206,7 +206,7 @@ spec:
         - name: stats
           emptyDir: {}
       initContainers:
-        {{- with include "aisloader-workflow-templates.authnLogin" . }}
+        {{- with include "aisloader-templates.authnLogin" . }}
         {{- . | trim | nindent 8 }}
         {{- end }}
         - name: download-stats
@@ -218,7 +218,7 @@ spec:
             - "--prefix={{ "{{inputs.parameters.statsObjPrefix}}" }}"
             - --yes
           env:
-            {{- include "aisloader-workflow-templates.clientEnv" . | nindent 12 }}
+            {{- include "aisloader-templates.clientEnv" . | nindent 12 }}
           mirrorVolumeMounts: true
       container:
         image: {{ index .Values.images "ais-util" }}
