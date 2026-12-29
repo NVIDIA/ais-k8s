@@ -3,11 +3,6 @@ environments:
     values: 
       - valuesPath: "./config/alloy-config/default.yaml"
         container_runtime: containerd
-  oci-ord: 
-    values:
-      - valuesPath:  "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git//helm/monitoring/alloy/config/@oci-ord.yaml?ref=main"
-        container_runtime: crio
-        host_network: true
   ais-asr-ngc-iad:
     values:
       - valuesPath: "git::ssh://git@gitlab-master.nvidia.com/aistorage/ais-infra.git//helm/monitoring/alloy/config/@ais-asr-ngc-iad.yaml?ref=main"

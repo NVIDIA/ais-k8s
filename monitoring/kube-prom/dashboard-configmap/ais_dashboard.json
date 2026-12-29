@@ -5469,8 +5469,8 @@
       },
       {
         "current": {
-          "text": "aistore-asr-ord",
-          "value": "aistore-asr-ord"
+          "text": "ais-asr-ngc-ord",
+          "value": "ais-asr-ngc-ord"
         },
         "datasource": {
           "type": "prometheus",
